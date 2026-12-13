@@ -43,17 +43,26 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
+APP_VERSION = "2026-12-13-b"
+
+
 def main():
     st.set_page_config(page_title="Uma skill video to JSON", page_icon="🐎")
     st.title("Uma skill video → skill_tree.json")
     st.write("Upload a screen recording of the skill-learning list, scrolled slowly "
              "from top to bottom. Costs and hint levels are read from the screen.")
+    if (getattr(S, "SCRIPT_VERSION", None) != APP_VERSION
+            or not hasattr(S, "analyze_video") or not hasattr(S, "id_table_status")):
+        st.error("skill_video_to_json.py in your repo is out of date (it doesn't match this "
+                 f"streamlit_app.py, version {APP_VERSION}). Replace it with the newest "
+                 "skill_video_to_json.py, commit, and reboot the app.")
+        st.stop()
     n_ids, ids_path = S.id_table_status()
     if ids_path is None:
         st.error("skill_ids.json wasn't found next to the app, so skills will get placeholder "
                  "(negative) IDs. Upload skill_ids.json to the same folder as streamlit_app.py.")
     else:
-        st.caption(f"Skill ID table loaded: {n_ids} skill names.")
+        st.caption(f"Skill ID table loaded: {n_ids} skill names. Version {APP_VERSION}.")
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
     fps = st.select_slider("Frames per second to read", options=[1, 2, 3, 4], value=2)
     if up is not None and st.button("Make skill_tree.json", type="primary"):
