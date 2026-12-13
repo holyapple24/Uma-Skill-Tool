@@ -14,17 +14,7 @@ MAX_FRAMES = 400
 
 
 def run_analysis(path, fps):
-    with tempfile.TemporaryDirectory() as tmp:
-        frames = S.extract_frames(path, float(fps), tmp)[:MAX_FRAMES]
-        if not frames:
-            raise ValueError("Couldn't read any frames from that video.")
-        sp = S.read_skill_points(frames)
-        groups = S.build(frames)
-    if not groups:
-        raise ValueError("No skill cards found. Record the skill-learning screen, "
-                         "scrolling slowly through the whole list.")
-    tree, rep = S.finalize(groups, sp)
-    return tree, rep, sp
+    return S.analyze_video(path, fps, MAX_FRAMES)
 
 
 def share_button(text, filename):
@@ -58,6 +48,12 @@ def main():
     st.title("Uma skill video → skill_tree.json")
     st.write("Upload a screen recording of the skill-learning list, scrolled slowly "
              "from top to bottom. Costs and hint levels are read from the screen.")
+    n_ids, ids_path = S.id_table_status()
+    if ids_path is None:
+        st.error("skill_ids.json wasn't found next to the app, so skills will get placeholder "
+                 "(negative) IDs. Upload skill_ids.json to the same folder as streamlit_app.py.")
+    else:
+        st.caption(f"Skill ID table loaded: {n_ids} skill names.")
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
     fps = st.select_slider("Frames per second to read", options=[1, 2, 3, 4], value=2)
     if up is not None and st.button("Make skill_tree.json", type="primary"):
@@ -77,6 +73,17 @@ def main():
         st.success(f"Skill points: {sp if sp is not None else 'not read'} · "
                    f"{len(tree['buyable_skills'])} buyable skills · "
                    f"{len(tree['acquired_skills'])} obtained")
+        extra = []
+        if rep.get("tiers_added"):
+            extra.append(f"Added {rep['tiers_added']} ◎ tier entries (same hint level as their ○ skill).")
+        if rep.get("skipped_debuffs"):
+            extra.append("Skipped debuff skills: " + ", ".join(rep["skipped_debuffs"]) + ".")
+        if extra:
+            st.info("  \n".join(extra))
+        if rep.get("ambiguous_ids"):
+            st.warning("These names match more than one game skill, so I picked the lowest ID — "
+                       "double-check them in the optimizer: "
+                       + ", ".join(f"{a['name']} ({a['chosen']})" for a in rep["ambiguous_ids"]))
         if rep.get("missing_ids"):
             st.info(f"{rep['skills_with_real_id']} skills have real game IDs. "
                     f"{len(rep['missing_ids'])} don't yet (they import by name): "
