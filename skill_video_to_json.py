@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-13-b"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-13-d"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -362,7 +362,7 @@ def lookup_ids(name, table):
     return norm[best[0]] if best else []
 
 
-def finalize(groups, sp):
+def finalize(groups, sp, add_tiers=False):
     acquired, buyable, report, skipped = [], [], [], []
     id_table = load_id_table()
     exact_ids = id_table[0]
@@ -428,7 +428,7 @@ def finalize(groups, sp):
 
         # Tiered skills: the optimizer only considers tiers that are listed, so a ○ skill
         # also gets its ◎ tier, with the same hint level.
-        if mark == "○":
+        if add_tiers and mark == "○":
             tier_name = f"{name} ◎"
             tier_ids = exact_ids.get(tier_name)
             if tier_ids and not any(b["name"] == tier_name for b in buyable):
@@ -459,24 +459,49 @@ def id_table_status():
     return len(exact), (path if os.path.exists(path) else None)
 
 
-def analyze_video(video, fps=2, max_frames=400):
-    """Video file -> (skill_tree dict, report dict, skill points)."""
+def video_duration(video):
+    """Length of the video in seconds (None if ffprobe can't tell)."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                              "-of", "csv=p=0", video], capture_output=True, text=True, timeout=20)
+        return float(out.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False):
+    """Video file -> (skill_tree dict, report dict, skill points).
+    progress(fraction 0..1, message) is called as frames are read, if given."""
     sp = None
+    dur = video_duration(video)
+    expected = min(max_frames, max(1, math.ceil(dur * float(fps)))) if dur else None
+
+    def report_progress(frac, msg):
+        if progress:
+            progress(min(max(frac, 0.0), 1.0), msg)
 
     def frames():
         nonlocal sp
+        report_progress(0.0, "Reading the video…")
         for i, img in enumerate(iter_frames(video, float(fps))):
             if i >= max_frames:
                 break
             if sp is None and i < 4:
                 sp = read_skill_points(img)
+            if expected:
+                report_progress(0.95 * min(i + 1, expected) / expected,
+                                f"Reading frame {min(i + 1, expected)} of about {expected}")
+            else:
+                report_progress(0.95 * (1 - 1 / (1 + i / 20)), f"Reading frame {i + 1}")
             yield img
 
     groups = build(frames())
+    report_progress(0.97, "Matching skills and building the JSON…")
     if not groups:
         raise ValueError("No skill cards found. Record the skill-learning screen, "
                          "scrolling slowly through the whole list.")
-    tree, rep = finalize(groups, sp)
+    tree, rep = finalize(groups, sp, add_tiers)
+    report_progress(1.0, "Done")
     return tree, rep, sp
 
 
@@ -484,9 +509,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video"); ap.add_argument("--out", default=".")
     ap.add_argument("--fps", type=float, default=2)
+    ap.add_argument("--add-tiers", action="store_true",
+                    help="also list the ◎ tier of every ○ skill (same hint level)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    tree, rep, sp = analyze_video(a.video, a.fps)
+    tree, rep, sp = analyze_video(a.video, a.fps, add_tiers=a.add_tiers)
     json.dump(tree, open(os.path.join(a.out, "skill_tree.json"), "w"), indent=2, ensure_ascii=False)
     json.dump(rep, open(os.path.join(a.out, "skill_report.json"), "w"), indent=2, ensure_ascii=False)
     print(f"skill points: {sp}  skills: {rep['skills_found']}  tiers added: {rep['tiers_added']}  "

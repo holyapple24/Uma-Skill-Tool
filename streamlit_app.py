@@ -3,6 +3,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import zipfile
 
 import streamlit as st
@@ -42,8 +43,8 @@ S, _SRC = get_tool()
 MAX_FRAMES = 400
 
 
-def run_analysis(path, fps):
-    return S.analyze_video(path, fps, MAX_FRAMES)
+def run_analysis(path, fps, progress=None, add_tiers=False):
+    return S.analyze_video(path, fps, MAX_FRAMES, progress, add_tiers)
 
 
 def share_button(text, filename):
@@ -72,7 +73,7 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-13-b"
+APP_VERSION = "2026-12-13-d"
 
 
 def main():
@@ -105,15 +106,25 @@ def main():
     else:
         st.caption(f"Skill ID table loaded: {n_ids} skill names. Version {APP_VERSION}.")
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
+    add_tiers = st.checkbox("Also add the ◎ tier of each ○ skill (same hint level)", value=False)
     fps = st.select_slider("Frames per second to read", options=[1, 2, 3, 4], value=2)
     if up is not None and st.button("Make skill_tree.json", type="primary"):
         suffix = os.path.splitext(up.name)[1] or ".mp4"
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
             f.write(up.getbuffer())
             path = f.name
+        bar = st.progress(0.0, text="Starting…")
+        t0 = time.time()
+
+        def on_progress(frac, msg):
+            eta = ""
+            if 0.1 < frac < 0.97:
+                eta = f" · about {int((time.time() - t0) * (1 - frac) / frac) + 1}s left"
+            bar.progress(min(max(frac, 0.0), 1.0), text=msg + eta)
+
         try:
-            with st.spinner("Reading the video… this can take a minute or two."):
-                tree, rep, sp = run_analysis(path, fps)
+            tree, rep, sp = run_analysis(path, fps, on_progress, add_tiers)
+            bar.progress(1.0, text=f"Done in {int(time.time() - t0)}s")
         except ValueError as e:
             st.error(str(e))
             return
