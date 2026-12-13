@@ -194,8 +194,45 @@ def build(frames):
     return groups
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+MARK_CHARS = "○◎×"
+
+
+def norm_key(name):
+    m = re.search(r"\s*([○◎×])$", name)
+    mark = m.group(1) if m else ""
+    base = name[:m.start()] if m else name
+    return re.sub(r"[^a-z0-9]", "", base.lower()) + mark
+
+
+def load_id_table():
+    """name -> real game skill ID. skill_ids_extra.json (optional) adds or overrides entries."""
+    raw = {}
+    for fn in ("skill_ids.json", "skill_ids_extra.json"):
+        path = os.path.join(HERE, fn)
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    raw.update(json.load(f))
+            except (OSError, ValueError):
+                pass
+    return {norm_key(k): int(v) for k, v in raw.items() if v}
+
+
+def lookup_id(name, table):
+    k = norm_key(name)
+    if k in table:
+        return table[k]
+    mark = k[-1] if k and k[-1] in MARK_CHARS else ""
+    cands = [t for t in table if (t[-1] if t and t[-1] in MARK_CHARS else "") == mark]
+    best = difflib.get_close_matches(k, cands, n=1, cutoff=0.92)
+    return table[best[0]] if best else None
+
+
 def finalize(groups, sp):
     acquired, buyable, report = [], [], []
+    id_table = load_id_table()
+    missing_ids = []
     for i, g in enumerate(groups):
         o = g["obs"]
         name = vote([x["name"] for x in o])
@@ -216,7 +253,11 @@ def finalize(groups, sp):
         if len({x["pct"] for x in o}) > 1: notes.append("hint badge read differently")
         if any(not x["hint_ok"] for x in o): notes.append("hint badge text unclear")
         if obtained:
-            acquired.append({"skillId": -(1000 + i), "name": full_name, "currentLevel": 1})
+            sid = lookup_id(full_name, id_table)
+            if sid is None:
+                missing_ids.append(full_name)
+            acquired.append({"skillId": sid if sid is not None else -(1000 + i),
+                             "name": full_name, "currentLevel": 1})
             report.append({"name": full_name, "status": "acquired", "notes": notes})
             continue
         pct = pct or 0
@@ -227,7 +268,10 @@ def finalize(groups, sp):
             base = min(cands, key=lambda b: abs(b - est)) if cands else rnd(est)
         else:
             base = cost
-        buyable.append({"skillId": -(i + 1), "name": full_name, "baseCost": base,
+        sid = lookup_id(full_name, id_table)
+        if sid is None:
+            missing_ids.append(full_name)
+        buyable.append({"skillId": sid if sid is not None else -(i + 1), "name": full_name, "baseCost": base,
                         "discountedCost": cost, "hintLevel": HINT_PCT_TO_LVL.get(pct, 0),
                         "discountPercent": pct, "rarity": 2 if gold else 1})
         report.append({"name": full_name, "cost": cost, "hint_percent": pct,
@@ -236,6 +280,8 @@ def finalize(groups, sp):
                        "frames_seen": len(o), "notes": notes})
     return ({"acquired_skills": acquired, "buyable_skills": buyable},
             {"skill_points": sp, "skills_found": len(report),
+             "skills_with_real_id": len(report) - len(missing_ids),
+             "missing_ids": missing_ids,
              "needs_review": [r for r in report if r["notes"]], "skills": report})
 
 
@@ -252,7 +298,8 @@ def main():
     tree, rep = finalize(groups, sp)
     json.dump(tree, open(os.path.join(a.out, "skill_tree.json"), "w"), indent=2, ensure_ascii=False)
     json.dump(rep, open(os.path.join(a.out, "skill_report.json"), "w"), indent=2, ensure_ascii=False)
-    print(f"skill points: {sp}  skills: {rep['skills_found']}  needs review: {len(rep['needs_review'])}")
+    print(f"skill points: {sp}  skills: {rep['skills_found']}  with real ID: "
+          f"{rep['skills_with_real_id']}  needs review: {len(rep['needs_review'])}")
 
 
 if __name__ == "__main__":

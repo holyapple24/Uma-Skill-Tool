@@ -1,9 +1,12 @@
 """Streamlit app: upload a skill-list screen recording, get skill_tree.json."""
+import io
 import json
 import os
 import tempfile
+import zipfile
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 import skill_video_to_json as S
 
@@ -22,6 +25,32 @@ def run_analysis(path, fps):
                          "scrolling slowly through the whole list.")
     tree, rep = S.finalize(groups, sp)
     return tree, rep, sp
+
+
+def share_button(text, filename):
+    """iOS share sheet ('Save to Files'). Avoids the stuck file preview that
+    the plain download button can trigger in a home-screen web app."""
+    payload = json.dumps(text).replace("</", "<\\/")
+    components.html(f"""
+<button id="b" style="width:100%;padding:12px;font-size:16px;border-radius:8px;
+  border:1px solid #888;background:#ff4b4b;color:#fff">Save to Files (share sheet)</button>
+<div id="m" style="font:14px sans-serif;margin-top:8px;color:#888"></div>
+<script>
+const text = {payload};
+document.getElementById('b').onclick = async () => {{
+  const m = document.getElementById('m');
+  try {{
+    const f = new File([text], {json.dumps(filename)}, {{type: 'application/json'}});
+    if (navigator.canShare && navigator.canShare({{files: [f]}})) {{
+      await navigator.share({{files: [f]}});
+    }} else {{
+      m.textContent = "This browser can't share files. Use the download button below.";
+    }}
+  }} catch (e) {{
+    if (e.name !== 'AbortError') m.textContent = "Couldn't open the share sheet: " + e.message;
+  }}
+}};
+</script>""", height=90)
 
 
 def main():
@@ -48,6 +77,10 @@ def main():
         st.success(f"Skill points: {sp if sp is not None else 'not read'} · "
                    f"{len(tree['buyable_skills'])} buyable skills · "
                    f"{len(tree['acquired_skills'])} obtained")
+        if rep.get("missing_ids"):
+            st.info(f"{rep['skills_with_real_id']} skills have real game IDs. "
+                    f"{len(rep['missing_ids'])} don't yet (they import by name): "
+                    + ", ".join(rep["missing_ids"]))
         if rep["needs_review"]:
             st.warning("Worth a quick check:\n\n" + "\n".join(
                 f"- {r['name']}: {', '.join(r['notes'])}" for r in rep["needs_review"]))
@@ -55,12 +88,20 @@ def main():
                        "Base cost": b["baseCost"], "Hint % off": b["discountPercent"],
                        "Tier": "gold" if b["rarity"] == 2 else "normal"}
                       for b in tree["buyable_skills"]], use_container_width=True)
-        st.download_button("Download skill_tree.json",
-                           json.dumps(tree, indent=2, ensure_ascii=False),
-                           file_name="skill_tree.json", mime="application/json")
-        st.download_button("Download skill_report.json",
-                           json.dumps(rep, indent=2, ensure_ascii=False),
-                           file_name="skill_report.json", mime="application/json")
-
+        tree_txt = json.dumps(tree, indent=2, ensure_ascii=False)
+        rep_txt = json.dumps(rep, indent=2, ensure_ascii=False)
+        st.caption("On iPhone, tap this, then choose Save to Files:")
+        share_button(tree_txt, "skill_tree.json")
+        # octet-stream makes iPhone Safari download the file instead of opening a viewer
+        st.download_button("Download skill_tree.json", tree_txt,
+                           file_name="skill_tree.json", mime="application/octet-stream")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("skill_tree.json", tree_txt)
+            z.writestr("skill_report.json", rep_txt)
+        st.download_button("Download both as a .zip (if the file won't save)", buf.getvalue(),
+                           file_name="uma_skill_files.zip", mime="application/zip")
+        with st.expander("Or copy the JSON text"):
+            st.code(tree_txt, language="json")
 
 main()
