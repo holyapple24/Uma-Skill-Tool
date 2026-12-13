@@ -3,7 +3,9 @@ import io
 import json
 import os
 import tempfile
+import threading
 import time
+import uuid
 import zipfile
 
 import streamlit as st
@@ -73,7 +75,148 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-13-d"
+APP_VERSION = "2026-12-13-e"
+COMPATIBLE_SCRIPTS = {"2026-12-13-d"}      # skill_video_to_json.py versions this app works with
+JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
+
+
+# ---------------------------------------------------------------- background jobs
+@st.cache_resource
+def get_jobs():
+    """Shared by every session and every rerun: job id -> job dict."""
+    return {}
+
+
+def start_job(path, name, fps, add_tiers):
+    """Run the analysis in a server-side thread so it keeps going if the browser tab is
+    backgrounded or the connection drops. The page just re-attaches to the job later."""
+    jobs = get_jobs()
+    now = time.time()
+    for k, j in list(jobs.items()):
+        if j["status"] != "running" and now - j["started"] > JOB_TTL:
+            jobs.pop(k, None)
+    job_id = uuid.uuid4().hex[:10]
+    job = {"id": job_id, "name": name, "status": "running", "frac": 0.0,
+           "msg": "Starting…", "started": now, "finished": None,
+           "error": None, "tree": None, "rep": None, "sp": None}
+    jobs[job_id] = job
+
+    def on_progress(frac, msg):
+        job["frac"], job["msg"] = frac, msg
+
+    def work():
+        try:
+            tree, rep, sp = run_analysis(path, fps, on_progress, add_tiers)
+            job.update(tree=tree, rep=rep, sp=sp, status="done", frac=1.0)
+        except ValueError as e:
+            job.update(status="error", error=str(e))
+        except Exception as e:                       # keep the app alive whatever goes wrong
+            job.update(status="error", error=f"Unexpected error: {e}")
+        finally:
+            job["finished"] = time.time()
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    threading.Thread(target=work, daemon=True).start()
+    return job_id
+
+
+# ---------------------------------------------------------------- page pieces
+def render_results(tree, rep, sp):
+    st.success(f"Skill points: {sp if sp is not None else 'not read'} · "
+               f"{len(tree['buyable_skills'])} buyable skills · "
+               f"{len(tree['acquired_skills'])} obtained")
+    extra = []
+    if rep.get("tiers_added"):
+        extra.append(f"Added {rep['tiers_added']} ◎ tier entries (same hint level as their ○ skill).")
+    if rep.get("skipped_debuffs"):
+        extra.append("Skipped debuff skills: " + ", ".join(rep["skipped_debuffs"]) + ".")
+    if extra:
+        st.info("  \n".join(extra))
+    if rep.get("ambiguous_ids"):
+        st.warning("These names match more than one game skill, so I picked the lowest ID — "
+                   "double-check them in the optimizer: "
+                   + ", ".join(f"{a['name']} ({a['chosen']})" for a in rep["ambiguous_ids"]))
+    if rep.get("missing_ids"):
+        st.info(f"{rep['skills_with_real_id']} skills have real game IDs. "
+                f"{len(rep['missing_ids'])} don't yet (they import by name): "
+                + ", ".join(rep["missing_ids"]))
+    if rep["needs_review"]:
+        st.warning("Worth a quick check:\n\n" + "\n".join(
+            f"- {r['name']}: {', '.join(r['notes'])}" for r in rep["needs_review"]))
+    st.dataframe([{"Skill": b["name"], "Cost shown": b["discountedCost"],
+                   "Base cost": b["baseCost"], "Hint % off": b["discountPercent"],
+                   "Tier": "gold" if b["rarity"] == 2 else "normal"}
+                  for b in tree["buyable_skills"]], use_container_width=True)
+    tree_txt = json.dumps(tree, indent=2, ensure_ascii=False)
+    rep_txt = json.dumps(rep, indent=2, ensure_ascii=False)
+    st.caption("On iPhone, tap this, then choose Save to Files:")
+    share_button(tree_txt, "skill_tree.json")
+    # octet-stream makes iPhone Safari download the file instead of opening a viewer
+    st.download_button("Download skill_tree.json", tree_txt,
+                       file_name="skill_tree.json", mime="application/octet-stream")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("skill_tree.json", tree_txt)
+        z.writestr("skill_report.json", rep_txt)
+    st.download_button("Download both as a .zip (if the file won't save)", buf.getvalue(),
+                       file_name="uma_skill_files.zip", mime="application/zip")
+    with st.expander("Or copy the JSON text"):
+        st.code(tree_txt, language="json")
+
+
+def render_job(job):
+    if job["status"] == "running":
+        frac = job["frac"]
+        eta = ""
+        if 0.1 < frac < 0.97:
+            eta = f" · about {int((time.time() - job['started']) * (1 - frac) / frac) + 1}s left"
+        st.progress(min(max(frac, 0.0), 1.0), text=job["msg"] + eta)
+        st.caption("It keeps running on the server, so you can switch apps. "
+                   "Come back to this page to see the result.")
+        time.sleep(1)
+        st.rerun()
+    elif job["status"] == "error":
+        st.error(job["error"])
+    else:
+        took = int((job["finished"] or time.time()) - job["started"])
+        st.caption(f"{job['name']} · finished in {took}s")
+        render_results(job["tree"], job["rep"], job["sp"])
+    if job["status"] != "running" and st.button("Start a new video"):
+        st.query_params.clear()
+        st.rerun()
+
+
+def render_new_job_form():
+    up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
+    add_tiers = st.checkbox("Also add the ◎ tier of each ○ skill (same hint level)", value=False)
+    fps = st.select_slider("Frames per second to read", options=[1, 2, 3, 4], value=2)
+    st.caption("Wait until the progress bar appears before switching apps (the upload has to "
+               "finish first).")
+    if up is not None and st.button("Make skill_tree.json", type="primary"):
+        suffix = os.path.splitext(up.name)[1] or ".mp4"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
+            f.write(up.getbuffer())
+            path = f.name
+        st.query_params["job"] = start_job(path, up.name, fps, add_tiers)
+        st.rerun()
+
+
+def render_recent_jobs():
+    """Fallback for when the browser reopens the app at its start page (no job in the URL)."""
+    jobs = sorted(get_jobs().values(), key=lambda j: j["started"], reverse=True)[:5]
+    if not jobs:
+        return
+    st.divider()
+    st.caption("Recent jobs on this server:")
+    for j in jobs:
+        age = int((time.time() - j["started"]) / 60)
+        label = {"running": "running", "done": "done", "error": "failed"}[j["status"]]
+        if st.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"]):
+            st.query_params["job"] = j["id"]
+            st.rerun()
 
 
 def main():
@@ -81,14 +224,15 @@ def main():
     st.title("Uma skill video → skill_tree.json")
     st.write("Upload a screen recording of the skill-learning list, scrolled slowly "
              "from top to bottom. Costs and hint levels are read from the screen.")
-    if (S is None or getattr(S, "SCRIPT_VERSION", None) != APP_VERSION
+    if (S is None or getattr(S, "SCRIPT_VERSION", None) not in COMPATIBLE_SCRIPTS
             or not hasattr(S, "analyze_video") or not hasattr(S, "id_table_status")):
         found = None
         if _SRC:
             m = re.search(r'SCRIPT_VERSION\s*=\s*"([^"]+)"', _SRC[2])
             found = m.group(1) if m else "none (old file)"
         st.error(f"skill_video_to_json.py doesn't match this streamlit_app.py "
-                 f"(app version {APP_VERSION}, script version {found}). "
+                 f"(app version {APP_VERSION} needs script version "
+                 f"{', '.join(sorted(COMPATIBLE_SCRIPTS))}; found {found}). "
                  "Check the diagnostics below.")
         with st.expander("Diagnostics", expanded=True):
             st.write({
@@ -105,71 +249,17 @@ def main():
                  "(negative) IDs. Upload skill_ids.json to the same folder as streamlit_app.py.")
     else:
         st.caption(f"Skill ID table loaded: {n_ids} skill names. Version {APP_VERSION}.")
-    up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
-    add_tiers = st.checkbox("Also add the ◎ tier of each ○ skill (same hint level)", value=False)
-    fps = st.select_slider("Frames per second to read", options=[1, 2, 3, 4], value=2)
-    if up is not None and st.button("Make skill_tree.json", type="primary"):
-        suffix = os.path.splitext(up.name)[1] or ".mp4"
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
-            f.write(up.getbuffer())
-            path = f.name
-        bar = st.progress(0.0, text="Starting…")
-        t0 = time.time()
 
-        def on_progress(frac, msg):
-            eta = ""
-            if 0.1 < frac < 0.97:
-                eta = f" · about {int((time.time() - t0) * (1 - frac) / frac) + 1}s left"
-            bar.progress(min(max(frac, 0.0), 1.0), text=msg + eta)
+    job_id = st.query_params.get("job")
+    job = get_jobs().get(job_id) if job_id else None
+    if job is not None:
+        render_job(job)
+        return
+    if job_id:
+        st.warning("That job isn't on the server any more (it expired or the app restarted). "
+                   "Upload the video again.")
+    render_new_job_form()
+    render_recent_jobs()
 
-        try:
-            tree, rep, sp = run_analysis(path, fps, on_progress, add_tiers)
-            bar.progress(1.0, text=f"Done in {int(time.time() - t0)}s")
-        except ValueError as e:
-            st.error(str(e))
-            return
-        finally:
-            os.unlink(path)
-
-        st.success(f"Skill points: {sp if sp is not None else 'not read'} · "
-                   f"{len(tree['buyable_skills'])} buyable skills · "
-                   f"{len(tree['acquired_skills'])} obtained")
-        extra = []
-        if rep.get("tiers_added"):
-            extra.append(f"Added {rep['tiers_added']} ◎ tier entries (same hint level as their ○ skill).")
-        if rep.get("skipped_debuffs"):
-            extra.append("Skipped debuff skills: " + ", ".join(rep["skipped_debuffs"]) + ".")
-        if extra:
-            st.info("  \n".join(extra))
-        if rep.get("ambiguous_ids"):
-            st.warning("These names match more than one game skill, so I picked the lowest ID — "
-                       "double-check them in the optimizer: "
-                       + ", ".join(f"{a['name']} ({a['chosen']})" for a in rep["ambiguous_ids"]))
-        if rep.get("missing_ids"):
-            st.info(f"{rep['skills_with_real_id']} skills have real game IDs. "
-                    f"{len(rep['missing_ids'])} don't yet (they import by name): "
-                    + ", ".join(rep["missing_ids"]))
-        if rep["needs_review"]:
-            st.warning("Worth a quick check:\n\n" + "\n".join(
-                f"- {r['name']}: {', '.join(r['notes'])}" for r in rep["needs_review"]))
-        st.dataframe([{"Skill": b["name"], "Cost shown": b["discountedCost"],
-                       "Base cost": b["baseCost"], "Hint % off": b["discountPercent"],
-                       "Tier": "gold" if b["rarity"] == 2 else "normal"}
-                      for b in tree["buyable_skills"]], use_container_width=True)
-        tree_txt = json.dumps(tree, indent=2, ensure_ascii=False)
-        rep_txt = json.dumps(rep, indent=2, ensure_ascii=False)
-        st.caption("On iPhone, tap this, then choose Save to Files:")
-        share_button(tree_txt, "skill_tree.json")
-        # octet-stream makes iPhone Safari download the file instead of opening a viewer
-        st.download_button("Download skill_tree.json", tree_txt,
-                           file_name="skill_tree.json", mime="application/octet-stream")
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("skill_tree.json", tree_txt)
-            z.writestr("skill_report.json", rep_txt)
-        st.download_button("Download both as a .zip (if the file won't save)", buf.getvalue(),
-                           file_name="uma_skill_files.zip", mime="application/zip")
-        with st.expander("Or copy the JSON text"):
-            st.code(tree_txt, language="json")
 
 main()
