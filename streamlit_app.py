@@ -8,7 +8,36 @@ import zipfile
 import streamlit as st
 import streamlit.components.v1 as components
 
-import skill_video_to_json as S
+import hashlib
+import importlib.util
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT_PATH = os.path.join(HERE, "skill_video_to_json.py")
+
+
+@st.cache_resource
+def _load_tool(digest):
+    """Load skill_video_to_json.py straight from disk, keyed by its content hash, so an
+    old copy that's still cached in memory can never be used after the file is updated."""
+    spec = importlib.util.spec_from_file_location("skill_video_to_json_" + digest[:10], SCRIPT_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def get_tool():
+    if not os.path.exists(SCRIPT_PATH):
+        return None, None
+    with open(SCRIPT_PATH, "rb") as f:
+        data = f.read()
+    digest = hashlib.md5(data).hexdigest()
+    return _load_tool(digest), (digest, len(data), data.decode("utf-8", "replace"))
+
+
+S, _SRC = get_tool()
 
 MAX_FRAMES = 400
 
@@ -51,11 +80,23 @@ def main():
     st.title("Uma skill video → skill_tree.json")
     st.write("Upload a screen recording of the skill-learning list, scrolled slowly "
              "from top to bottom. Costs and hint levels are read from the screen.")
-    if (getattr(S, "SCRIPT_VERSION", None) != APP_VERSION
+    if (S is None or getattr(S, "SCRIPT_VERSION", None) != APP_VERSION
             or not hasattr(S, "analyze_video") or not hasattr(S, "id_table_status")):
-        st.error("skill_video_to_json.py in your repo is out of date (it doesn't match this "
-                 f"streamlit_app.py, version {APP_VERSION}). Replace it with the newest "
-                 "skill_video_to_json.py, commit, and reboot the app.")
+        found = None
+        if _SRC:
+            m = re.search(r'SCRIPT_VERSION\s*=\s*"([^"]+)"', _SRC[2])
+            found = m.group(1) if m else "none (old file)"
+        st.error(f"skill_video_to_json.py doesn't match this streamlit_app.py "
+                 f"(app version {APP_VERSION}, script version {found}). "
+                 "Check the diagnostics below.")
+        with st.expander("Diagnostics", expanded=True):
+            st.write({
+                "looking for": SCRIPT_PATH,
+                "file found": S is not None,
+                "script version inside file": found,
+                "file size (bytes)": _SRC[1] if _SRC else None,
+                "files in app folder": sorted(os.listdir(HERE))[:60],
+            })
         st.stop()
     n_ids, ids_path = S.id_table_status()
     if ids_path is None:
