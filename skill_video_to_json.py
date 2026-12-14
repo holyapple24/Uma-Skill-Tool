@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-13-g"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-14-a"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -214,6 +214,9 @@ def card_fields(img, y0, y1):
         r = img[max(0, y0 - 22):y0 + 26, 55:420].astype(int)
         outline = (r[..., 0] > 170) & (r[..., 1] > 60) & (r[..., 1] < 140) & (r[..., 2] < 70)
         evo = bool(outline.sum() > 60)    # orange outline of the "Ready to evolve!" label
+        if not evo:                       # conditions not met yet: card still shows the "Evo ⓘ" marker
+            words = ocr_dark_text(img[y1 - 70:y1 - 6, 60:260]).lower().split()
+            evo = bool(words) and difflib.SequenceMatcher(None, words[0], "evo").ratio() >= 0.6
     return dict(name=name, mark=mark, purple=purple, red=red_icon, costs=costs, pct=pct, hint_ok=hint_ok,
                 obtained=bool(obtained), gold=bool(gold), evo=evo)
 
@@ -394,11 +397,95 @@ def lookup_ids(name, table):
     return norm[best[0]] if best else []
 
 
-def finalize(groups, sp, add_tiers=False, stitched=False):
+_INFO = None
+
+
+def load_skill_info():
+    """skill id (str) -> {n: name, d: description, u: 'Uma (Version)' for a unique skill,
+    e: 'Uma (Version)' for an evolved skill}. Built from the GameTora archive."""
+    global _INFO
+    if _INFO is None:
+        try:
+            with open(os.path.join(HERE, "skill_info.json"), encoding="utf-8") as f:
+                _INFO = json.load(f)
+        except (OSError, ValueError):
+            _INFO = {}
+    return _INFO
+
+
+def identify_uma(acquired):
+    """The first obtained skill is the Uma's unique skill, which names the Uma. The card ID
+    is embedded in her evolved-skill IDs (evolved id // 1000)."""
+    info = load_skill_info()
+    for a in acquired:
+        e = info.get(str(a["skillId"]))
+        if e and e.get("u"):
+            key = e["u"]
+            cards = {int(i) // 1000 for i, v in info.items() if v.get("e") == key}
+            card = next(iter(cards)) if len(cards) == 1 else None
+            uid = a["skillId"]
+            if card is None and key.endswith("(Original)") and 100001 <= uid <= 109999 and uid % 10 == 1:
+                card = (1000 + (uid - 100000) // 10) * 100 + 1
+            return {"name": key, "card_id": card, "unique_skill": a["name"], "unique_skill_id": uid}
+    return None
+
+
+_STOP = set("a an the of to in on and or when if with for is are at by than it you your will get as "
+            "from that this other another runner runners while after before during his her their its be".split())
+_INTENSITY = set("slightly moderately greatly very minimally somewhat considerably extremely "
+                 "largely hugely massively barely".split())
+
+
+def _stem(w):
+    for suf in ("ing", "ed", "es", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 4:
+            return w[:-len(suf)]
+    return w
+
+
+def _desc_features(desc):
+    d = desc.lower()
+    tags = set()
+    m = re.match(r"^([a-z' /]+)・", d)                     # "Pace Chaser/Late Surger・..." style
+    if m:
+        tags |= {t.strip() for t in m.group(1).split("/")}
+        d = d[m.end():]
+    tags |= {t.strip() for t in re.findall(r"\(([^)]+)\)", d)}
+    d = re.sub(r"\([^)]*\)", " ", d)
+    words = {_stem(w) for w in re.findall(r"[a-z']+", d) if w not in _STOP and w not in _INTENSITY}
+    return words, tags
+
+
+def _desc_score(a, b):
+    wa, ta = _desc_features(a)
+    wb, tb = _desc_features(b)
+    score = len(wa & wb) / max(1, len(wa | wb))
+    if ta and tb:                                           # same style/distance tag, or not
+        score += 0.35 if ta & tb else -0.5
+    return score
+
+
+def pair_evolutions(bases, candidates, threshold=0.12):
+    """bases/candidates: lists of descriptions. Best-first one-to-one assignment; because it only
+    pairs the Uma's own evolvable skills with the Uma's own evolved skills, elimination handles
+    evolutions whose wording changes completely. Returns [(base index, candidate index, score)]."""
+    scored = sorted(((_desc_score(b, c), bi, ci) for bi, b in enumerate(bases)
+                     for ci, c in enumerate(candidates)), reverse=True)
+    used_b, used_c, out = set(), set(), []
+    for sc, bi, ci in scored:
+        if sc < threshold or bi in used_b or ci in used_c:
+            continue
+        used_b.add(bi); used_c.add(ci)
+        out.append((bi, ci, round(sc, 2)))
+    return out
+
+
+def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
     acquired, buyable, report, skipped = [], [], [], []
     id_table = load_id_table()
     exact_ids = id_table[0]
     missing_ids, ambiguous_ids = [], []
+    evo_names = set()
 
     def resolve(full_name, notes):
         ids = lookup_ids(full_name, id_table)
@@ -454,6 +541,8 @@ def finalize(groups, sp, add_tiers=False, stitched=False):
                  "hintLevel": HINT_PCT_TO_LVL.get(pct, 0),
                  "discountPercent": pct, "rarity": 2 if gold else 1}
         buyable.append(entry)
+        if evo:
+            evo_names.add(full_name)
         report.append({"name": full_name, "cost": cost, "hint_percent": pct,
                        "gold": gold, "mark": mark, "purple_x_card": purple,
                        "ready_to_evolve": evo,
@@ -473,11 +562,38 @@ def finalize(groups, sp, add_tiers=False, stitched=False):
                                "notes": [],
                                "info": "added ◎ tier (same hint level); cost copied from the ○ tier, "
                                        "not read from the screen"})
+    # Evolved skills: the first obtained skill is the Uma's unique skill, which tells us which Uma
+    # this is; her evolved skills come from her innate gold skills, i.e. the cards marked Evo.
+    uma = identify_uma(acquired)
+    evolutions, unmatched = [], []
+    if add_evolved and uma and evo_names:
+        info = load_skill_info()
+        cands = [(int(i), v["n"], v["d"]) for i, v in info.items()
+                 if v.get("e") == uma["name"] and "obsolete" not in v["n"].lower()]
+        bases = [(k, b) for k, b in enumerate(buyable)
+                 if b["name"] in evo_names and b["skillId"] > 0 and str(b["skillId"]) in info]
+        pairs = pair_evolutions([info[str(b["skillId"])]["d"] for _, b in bases],
+                                [c[2] for c in cands])
+        matched = {bi for bi, _, _ in pairs}
+        unmatched = [b["name"] for bi, (_, b) in enumerate(bases) if bi not in matched]
+        for bi, ci, sc in sorted(pairs, key=lambda p: -bases[p[0]][0]):     # insert back to front
+            k, b = bases[bi]
+            eid, ename, _ = cands[ci]
+            buyable.insert(k + 1, {**b, "skillId": eid, "name": ename, "rarity": 2})
+            evolutions.append({"from": b["name"], "to": ename, "to_id": eid, "match_score": sc})
+            report.append({"name": ename, "cost": b["discountedCost"], "hint_percent": b["discountPercent"],
+                           "gold": True, "mark": "", "purple_x_card": False, "ready_to_evolve": False,
+                           "frames_seen": 0, "evolved_from": b["name"], "notes": [],
+                           "info": "evolved skill added (conditions assumed met); cost and hint level copied "
+                                   "from the skill it evolves from"})
+        evolutions.reverse()
+    extras = sum(1 for r in report if r.get("tier_added_from") or r.get("evolved_from"))
     tiers_added = sum(1 for r in report if r.get("tier_added_from"))
     return ({"acquired_skills": acquired, "buyable_skills": buyable},
-            {"skill_points": sp, "skills_found": len(report) - tiers_added,
+            {"skill_points": sp, "skills_found": len(report) - extras,
              "tiers_added": tiers_added,
-             "skills_with_real_id": len(report) - tiers_added - len(missing_ids),
+             "uma": uma, "evolutions": evolutions, "evolution_unmatched": unmatched,
+             "skills_with_real_id": len(report) - extras - len(missing_ids),
              "missing_ids": missing_ids,
              "ambiguous_ids": ambiguous_ids,
              "skipped_debuffs": skipped,
@@ -710,7 +826,8 @@ def video_duration(video):
         return None
 
 
-def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False, method="stitch"):
+def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False, method="stitch",
+                  add_evolved=True):
     """Video file -> (skill_tree dict, report dict, skill points).
     method "stitch" (default) joins the scrolling frames into one long image and reads every
     card from it; "sample" is the older approach of OCR-ing sampled frames at `fps`.
@@ -740,7 +857,7 @@ def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False, 
             kept, lambda k, n: report_progress(0.6 + 0.37 * k / max(n, 1), f"Reading skill {k} of {n}"))
         if len(groups) >= 3:
             report_progress(0.97, "Matching skills and building the JSON…")
-            tree, rep = finalize(groups, sp, add_tiers, stitched=True)
+            tree, rep = finalize(groups, sp, add_tiers, stitched=True, add_evolved=add_evolved)
             rep["stitch"] = {**stats, **info}
             report_progress(1.0, "Done")
             return tree, rep, sp
@@ -771,7 +888,7 @@ def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False, 
     if not groups:
         raise ValueError("No skill cards found. Record the skill-learning screen, "
                          "scrolling through the whole list.")
-    tree, rep = finalize(groups, sp, add_tiers)
+    tree, rep = finalize(groups, sp, add_tiers, add_evolved=add_evolved)
     report_progress(1.0, "Done")
     return tree, rep, sp
 
@@ -781,11 +898,13 @@ def main():
     ap.add_argument("video"); ap.add_argument("--out", default=".")
     ap.add_argument("--fps", type=float, default=2)
     ap.add_argument("--method", choices=["stitch", "sample"], default="stitch")
+    ap.add_argument("--no-evolved", action="store_true", help="don't add evolved skills")
     ap.add_argument("--add-tiers", action="store_true",
                     help="also list the ◎ tier of every ○ skill (same hint level)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    tree, rep, sp = analyze_video(a.video, a.fps, add_tiers=a.add_tiers, method=a.method)
+    tree, rep, sp = analyze_video(a.video, a.fps, add_tiers=a.add_tiers, method=a.method,
+                                  add_evolved=not a.no_evolved)
     json.dump(tree, open(os.path.join(a.out, "skill_tree.json"), "w"), indent=2, ensure_ascii=False)
     json.dump(rep, open(os.path.join(a.out, "skill_report.json"), "w"), indent=2, ensure_ascii=False)
     print(f"skill points: {sp}  skills: {rep['skills_found']}  tiers added: {rep['tiers_added']}  "

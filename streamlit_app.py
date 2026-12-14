@@ -45,8 +45,8 @@ S, _SRC = get_tool()
 MAX_FRAMES = 400
 
 
-def run_analysis(path, fps, progress=None, add_tiers=False):
-    return S.analyze_video(path, fps, MAX_FRAMES, progress, add_tiers)
+def run_analysis(path, fps, progress=None, add_tiers=False, add_evolved=True):
+    return S.analyze_video(path, fps, MAX_FRAMES, progress, add_tiers, "stitch", add_evolved)
 
 
 def share_button(text, filename):
@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-13-g"
-COMPATIBLE_SCRIPTS = {"2026-12-13-g"}      # skill_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-14-a"
+COMPATIBLE_SCRIPTS = {"2026-12-14-a"}      # skill_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -87,7 +87,7 @@ def get_jobs():
     return {}
 
 
-def start_job(path, name, fps, add_tiers):
+def start_job(path, name, fps, add_tiers, add_evolved=True):
     """Run the analysis in a server-side thread so it keeps going if the browser tab is
     backgrounded or the connection drops. The page just re-attaches to the job later."""
     jobs = get_jobs()
@@ -106,7 +106,7 @@ def start_job(path, name, fps, add_tiers):
 
     def work():
         try:
-            tree, rep, sp = run_analysis(path, fps, on_progress, add_tiers)
+            tree, rep, sp = run_analysis(path, fps, on_progress, add_tiers, add_evolved)
             job.update(tree=tree, rep=rep, sp=sp, status="done", frac=1.0)
         except ValueError as e:
             job.update(status="error", error=str(e))
@@ -132,6 +132,16 @@ def render_results(tree, rep, sp):
     if sti.get("suspected_missing_cards"):
         st.warning(f"The scroll may have been too fast or jumped: about {sti['suspected_missing_cards']} "
                    "skill(s) may be missing. Record again a little slower and compare.")
+    uma = rep.get("uma")
+    if uma:
+        st.info(f"Uma: **{uma['name']}** (from her unique skill {uma['unique_skill']}"
+                + (f"; card {uma['card_id']}" if uma.get("card_id") else "") + ")")
+    if rep.get("evolutions"):
+        st.info("Evolved skills added (conditions assumed met, cost and hint copied from the base skill):\n\n"
+                + "\n".join(f"- {e['from']} → {e['to']}" for e in rep["evolutions"]))
+    if rep.get("evolution_unmatched"):
+        st.warning("Marked Evo, but I couldn't pair an evolved skill for: "
+                   + ", ".join(rep["evolution_unmatched"]))
     extra = []
     if rep.get("tiers_added"):
         extra.append(f"Added {rep['tiers_added']} ◎ tier entries (same hint level as their ○ skill).")
@@ -195,6 +205,8 @@ def render_job(job):
 
 def render_new_job_form():
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
+    add_evolved = st.checkbox("Add evolved skills (for skills marked Evo, assuming evolution conditions are met)",
+                              value=True)
     add_tiers = st.checkbox("Also add the ◎ tier of each ○ skill (same hint level)", value=False)
     fps = 2        # only used by the fallback sampler; the normal method reads every frame
     st.caption("Scroll at whatever speed is comfortable, as long as the list never jumps.")
@@ -205,7 +217,7 @@ def render_new_job_form():
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
             f.write(up.getbuffer())
             path = f.name
-        st.query_params["job"] = start_job(path, up.name, fps, add_tiers)
+        st.query_params["job"] = start_job(path, up.name, fps, add_tiers, add_evolved)
         st.rerun()
 
 
@@ -248,6 +260,9 @@ def main():
                 "files in app folder": sorted(os.listdir(HERE))[:60],
             })
         st.stop()
+    if not os.path.exists(os.path.join(HERE, "skill_info.json")):
+        st.warning("skill_info.json wasn't found next to the app, so the Uma can't be identified and "
+                   "evolved skills won't be added. Upload skill_info.json to the same folder.")
     n_ids, ids_path = S.id_table_status()
     if ids_path is None:
         st.error("skill_ids.json wasn't found next to the app, so skills will get placeholder "
