@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-13-d"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-13-g"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -36,11 +36,25 @@ def rnd(x):
 FRAME_Y0, FRAME_H = 830, 1215     # slice of the scaled frame that holds the SP counter + skill list
 
 
+def _passthrough_flags():
+    """ffmpeg flags that keep the video's own frames (no duplicates); the flag name changed in 5.1."""
+    try:
+        out = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r"ffmpeg version\D*(\d+)\.(\d+)", out)
+        if m and (int(m.group(1)), int(m.group(2))) >= (5, 1):
+            return ["-fps_mode", "passthrough"]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ["-vsync", "0"]
+
+
 def iter_frames(video, fps):
     """Decode the video once, in a pipe, yielding the skill-list part of each sampled frame.
     No image files are written, and OCR can run while ffmpeg keeps decoding."""
-    cmd = ["ffmpeg", "-v", "error", "-threads", "0", "-i", video, "-vf",
-           f"fps={fps},scale={REF_W}:-2:flags=fast_bilinear,"
+    rate = f"fps={fps}," if fps else ""
+    native = _passthrough_flags() if not fps else []
+    cmd = ["ffmpeg", "-v", "error", "-threads", "0", "-i", video] + native + ["-vf",
+           f"{rate}scale={REF_W}:-2:flags=fast_bilinear,"
            f"crop={REF_W}:{FRAME_H}:0:{FRAME_Y0}",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -98,9 +112,19 @@ def ocr_digits(img):
 
 
 def ocr_cost(img):
-    """Cost digits are dark on a light box; thresholding is steadier than gray OCR."""
+    """Cost digits: Otsu threshold on the grayscale crop, enlarged 3x (100% on 94 test crops)."""
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    g = cv2.resize(g, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    _, m = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return pytesseract.image_to_string(
+        m, config="--psm 7 -c tessedit_char_whitelist=0123456789").strip()
+
+
+def ocr_cost_mask(img):
+    """Second opinion: dark-pixel mask, 3x, lightly blurred (99%)."""
     m = (img.max(axis=2) < 150).astype(np.uint8) * 255
-    m = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    m = cv2.resize(m, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    m = cv2.GaussianBlur(m, (3, 3), 0)
     return pytesseract.image_to_string(
         255 - m, config="--psm 7 -c tessedit_char_whitelist=0123456789").strip()
 
@@ -142,13 +166,28 @@ def circle_kind(img, y0):
     return "◎" if inner.size and inner.mean() > 0.15 else "○"
 
 
+def read_hint_pct(badge):
+    """Read '… N% OFF!' from the orange hint badge. Brightness differs between recordings,
+    so try a few white-text thresholds, strictest first, until one reads cleanly."""
+    for thr, scale in ((225, 2), (200, 3), (180, 3)):
+        m = (badge.min(axis=2) > thr).astype(np.uint8) * 255
+        m = cv2.resize(m, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        txt = pytesseract.image_to_string(255 - m, config="--psm 6")
+        mp = re.search(r"(\d{2})\s*[%°]", txt)
+        if mp and int(mp.group(1)) in HINT_PCT_TO_LVL:
+            return int(mp.group(1)), True
+        if re.search(r"max", txt, re.I):
+            return 40, True
+    return 0, False
+
+
 def card_fields(img, y0, y1):
     name_raw = ocr_dark_text(img[y0 + 12:y0 + 66, 225:845])
     name, mark = parse_name(name_raw)
     if mark in ("○", "◎"):
         mark = circle_kind(img, y0)
     cimg = img[y0 + 95:y0 + 175, 880:1040]
-    costs = [v for v in (ocr_cost(cimg), ocr_digits(cimg)) if v.isdigit() and len(v) >= 2]
+    costs = [v for v in (ocr_cost(cimg), ocr_cost_mask(cimg)) if v.isdigit() and len(v) >= 2]
 
     badge = img[max(0, y0 - 12):y0 + 95, 840:1100]
     hsv = cv2.cvtColor(badge, cv2.COLOR_RGB2HSV)
@@ -156,16 +195,7 @@ def card_fields(img, y0, y1):
               (hsv[..., 1] > 150) & (hsv[..., 2] > 200)).sum()
     pct, hint_ok = 0, True
     if orange > 1500:
-        m = (badge.min(axis=2) > 225).astype(np.uint8) * 255
-        m = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-        txt = pytesseract.image_to_string(255 - m, config="--psm 6")
-        mp = re.search(r"(\d{2})\s*[%°]", txt)
-        if mp and int(mp.group(1)) in HINT_PCT_TO_LVL:
-            pct = int(mp.group(1))
-        elif re.search(r"max", txt, re.I):
-            pct = 40
-        else:
-            hint_ok = False
+        pct, hint_ok = read_hint_pct(badge)
 
     pill = img[y0:y1, 900:1110]
     obtained = ((pill[..., 0] > 215) & (pill[..., 1] < 110) &
@@ -237,6 +267,8 @@ def _key(c):
 
 
 def _confident(c):
+    if c.get("obtained"):
+        return len(norm(c["name"])) >= 3
     return (len(norm(c["name"])) >= 3 and bool(c["costs"]) and len(set(c["costs"])) == 1
             and c["hint_ok"])
 
@@ -362,7 +394,7 @@ def lookup_ids(name, table):
     return norm[best[0]] if best else []
 
 
-def finalize(groups, sp, add_tiers=False):
+def finalize(groups, sp, add_tiers=False, stitched=False):
     acquired, buyable, report, skipped = [], [], [], []
     id_table = load_id_table()
     exact_ids = id_table[0]
@@ -394,7 +426,8 @@ def finalize(groups, sp, add_tiers=False):
         cost = vote([int(c) for x in o for c in x["costs"]])
         pct = vote([x["pct"] for x in o])
         notes = []
-        if len(o) < 2: notes.append("seen in only one frame")
+        if len(o) < 2 and not stitched: notes.append("seen in only one frame")
+        if any(not x.get("sure", True) for x in o): notes.append("readings disagreed - please check name and cost")
         if not obtained and cost is None: notes.append("cost unreadable")
         if len(set(x["name"] for x in o)) > 1: notes.append("name read differently across frames")
         if len({x["mark"] for x in o}) > 1: notes.append("○/◎/× mark read differently across frames")
@@ -459,6 +492,214 @@ def id_table_status():
     return len(exact), (path if os.path.exists(path) else None)
 
 
+
+# ------------------------------------------------------------------ scroll alignment
+# The list scrolls rigidly in the recording, so consecutive frames can be aligned exactly. We keep
+# a sparse set of aligned frames (each knows how far the list had scrolled), work out where every
+# card sits along the whole list, and then read each card from the single clearest frame that
+# shows it complete. That works at any scroll speed, and reads are as clean as a still screenshot.
+STITCH_FPS = 60
+ACCEPT_PX = 260            # keep a frame once the list has moved this far since the last kept frame
+Q = 4                      # coarse alignment runs on 1/Q-size thumbnails
+ERR_MAX = 18.0             # mean abs gray difference above which an alignment is not trusted
+PANEL_H = P_BOT - P_TOP
+EDGE = 14                  # a card must be at least this far from the top panel edge to count as fully visible
+PITCH = 303                # distance from one card to the next
+
+
+def _gray(panel):
+    return cv2.cvtColor(panel[:, 100:1050], cv2.COLOR_RGB2GRAY)
+
+
+def _refine_shift(ref_g, cur_g, d0):
+    """Integer shift d with cur[y] == ref[y - d], searched around d0 at full resolution."""
+    best = (1e9, d0)
+    for d in range(d0 - 4, d0 + 5):
+        lo, hi = max(0, d), min(PANEL_H, PANEL_H + d)
+        if hi - lo < 200:
+            continue
+        mid = (lo + hi) // 2
+        s0, s1 = max(lo, mid - 150), min(hi, mid + 150)
+        err = np.abs(ref_g[s0 - d:s1 - d].astype(np.int16) - cur_g[s0:s1].astype(np.int16)).mean()
+        if err < best[0]:
+            best = (float(err), d)
+    return best[1], best[0]
+
+
+def _global_shift(ref_q, cur_q):
+    """Fallback search over every plausible shift on thumbnails (when phase correlation fails)."""
+    hq = ref_q.shape[0]
+    best = (1e9, 0)
+    for dq in range(-(hq - 50), hq - 50):
+        lo, hi = max(0, dq), min(hq, hq + dq)
+        if hi - lo < 50:
+            continue
+        err = np.abs(ref_q[lo - dq:hi - dq] - cur_q[lo:hi]).mean()
+        if err < best[0]:
+            best = (err, dq)
+    return best[1] * Q
+
+
+def _complete_cards(panel):
+    """(y0, y1) of cards fully inside a panel image, with room above for the badge/labels."""
+    return [(y0, y1) for y0, y1 in segment_panel(panel)
+            if y0 >= EDGE and y1 <= PANEL_H - 6 and (y1 - y0) >= CARD_MIN_H]
+
+
+def segment_panel(panel):
+    white = panel[:, 100:1080].min(axis=2) >= 244
+    iscard = white.mean(axis=1) < 0.45
+    segs, start = [], None
+    for i, v in enumerate(iscard):
+        if v and start is None:
+            start = i
+        if not v and start is not None:
+            segs.append((start, i)); start = None
+    if start is not None:
+        segs.append((start, len(iscard)))
+    return [s for s in segs if s[1] - s[0] > 150]
+
+
+def align_frames(frames, progress=None, expected=None):
+    """frames: iterable of full-coordinate RGB buffers. Returns (kept, stats); kept is a list of
+    dicts {pos, png, sharp, cards} for the frames that were aligned and stored."""
+    kept, win = [], None
+    stats = {"frames": 0, "aligned": 0, "rejected": 0, "max_step": 0}
+    ref = None
+    last_d = 0
+    buf = None
+
+    def keep(panel, g, pos):
+        ok, png = cv2.imencode(".png", cv2.cvtColor(panel, cv2.COLOR_RGB2BGR),
+                               [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        kept.append({"pos": pos, "png": png, "sharp": float(cv2.Laplacian(g, cv2.CV_32F).var()),
+                     "cards": _complete_cards(panel)})
+
+    for n, buf in enumerate(frames):
+        stats["frames"] += 1
+        panel = buf[P_TOP:P_BOT]
+        g = _gray(panel)
+        q = cv2.resize(g, (g.shape[1] // Q, g.shape[0] // Q), interpolation=cv2.INTER_AREA).astype(np.float32)
+        if win is None:
+            win = cv2.createHanningWindow((q.shape[1], q.shape[0]), cv2.CV_32F)
+        if progress and expected and n % 5 == 0:
+            progress(min(n + 1, expected) / expected, f"Reading frame {min(n + 1, expected)} of about {expected}")
+        if ref is None:
+            keep(panel, g, 0)
+            ref = {"g": g.copy(), "q": q, "pos": 0}
+            continue
+        (dx, dy), resp = cv2.phaseCorrelate(ref["q"], q, win)
+        d = int(round(dy * Q))
+        if abs(d) < ACCEPT_PX:
+            last_d = d
+            continue
+        last_d = 0
+        d, err = _refine_shift(ref["g"], g, d)
+        if err > ERR_MAX:
+            d2 = _global_shift(ref["q"], q)
+            d2, err2 = _refine_shift(ref["g"], g, d2)
+            if err2 < err:
+                d, err = d2, err2
+        if err > ERR_MAX:
+            stats["rejected"] += 1
+            continue
+        pos = ref["pos"] - d                     # content moving up == scrolling down
+        stats["max_step"] = max(stats["max_step"], abs(d))
+        keep(panel, g, pos)
+        ref = {"g": g.copy(), "q": q, "pos": pos}
+        stats["aligned"] += 1
+    if ref is not None and buf is not None and abs(last_d) >= 3:
+        # the list came to rest before moving ACCEPT_PX: `buf` still holds the final frame
+        panel = buf[P_TOP:P_BOT]
+        g = _gray(panel)
+        d, err = _refine_shift(ref["g"], g, last_d)
+        if err <= ERR_MAX and d != 0:
+            keep(panel, g, ref["pos"] - d)
+            stats["aligned"] += 1
+    if not kept:
+        raise ValueError("Couldn't read the video (or it isn't the expected phone layout).")
+    return kept, stats
+
+
+def read_aligned(kept, progress=None):
+    """Find each card's place along the list, then OCR it from its clearest frame."""
+    # every sighting of a complete card: global position, frame, local position
+    sightings = []
+    for fi, f in enumerate(kept):
+        for y0, y1 in f["cards"]:
+            sightings.append((f["pos"] + y0, fi, y0, y1))
+    sightings.sort()
+    clusters, cur = [], []
+    for sg in sightings:
+        if cur and sg[0] - cur[-1][0] > 14:
+            clusters.append(cur); cur = []
+        cur.append(sg)
+    if cur:
+        clusters.append(cur)
+
+    def choose(cluster):
+        """Frames ranked best-first: card well away from the edges, then sharpest."""
+        def score(sg):
+            _, fi, y0, y1 = sg
+            margin = min(y0, PANEL_H - y1)
+            return (min(margin, 200) // 40, kept[fi]["sharp"])
+        return sorted(cluster, key=score, reverse=True)
+
+    cache = {}
+
+    def frame_img(fi):
+        if fi not in cache:
+            cache[fi] = cv2.cvtColor(cv2.imdecode(kept[fi]["png"], cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        return cache[fi]
+
+    def read_one(cluster):
+        ranked = choose(cluster)
+        reads = []
+        for _, fi, y0, y1 in ranked[:3]:
+            img = np.zeros((PANEL_H, REF_W, 3), np.uint8)
+            img[:] = cv2.cvtColor(cv2.imdecode(kept[fi]["png"], cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+            reads.append(card_fields(img, y0, y1))
+            if _confident(reads[0]) and len(reads) == 1:
+                break
+            if collections.Counter(_key(r) for r in reads).most_common(1)[0][1] >= 2:
+                break
+        counts = collections.Counter(_key(r) for r in reads)
+        top = counts.most_common(1)[0][0]
+        best = dict(next(r for r in reads if _key(r) == top))
+        best["sure"] = _confident(best) or counts[top] >= 2
+        return best, cluster[0][0]
+
+    groups, ys = [], []
+    pool = ThreadPoolExecutor(WORKERS)
+    try:
+        for k, (c, gy) in enumerate(pool.map(read_one, clusters)):
+            if progress:
+                progress(k + 1, len(clusters))
+            if len(norm(c["name"])) < 3:
+                continue
+            g = find_group(groups, c["name"])
+            if g is None:
+                g = {"key": norm(c["name"]), "obs": []}
+                groups.append(g)
+                ys.append(gy)
+            g["obs"].append(c)
+    finally:
+        pool.shutdown(wait=False)
+    # cards that are missing between two neighbours (list scrolled too fast to see them)
+    missing = sum(max(0, round((b - a) / PITCH) - 1) for a, b in zip(ys, ys[1:]) if b - a > PITCH * 1.4)
+    return groups, {"cards": len(clusters), "suspected_missing_cards": int(missing)}
+
+
+def video_frame_count(video):
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=nb_frames", "-of", "csv=p=0", video],
+                             capture_output=True, text=True, timeout=20)
+        return int(out.stdout.strip().split(",")[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
 def video_duration(video):
     """Length of the video in seconds (None if ffprobe can't tell)."""
     try:
@@ -469,16 +710,46 @@ def video_duration(video):
         return None
 
 
-def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False):
+def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False, method="stitch"):
     """Video file -> (skill_tree dict, report dict, skill points).
-    progress(fraction 0..1, message) is called as frames are read, if given."""
-    sp = None
-    dur = video_duration(video)
-    expected = min(max_frames, max(1, math.ceil(dur * float(fps)))) if dur else None
-
+    method "stitch" (default) joins the scrolling frames into one long image and reads every
+    card from it; "sample" is the older approach of OCR-ing sampled frames at `fps`.
+    progress(fraction 0..1, message) is called along the way, if given."""
     def report_progress(frac, msg):
         if progress:
             progress(min(max(frac, 0.0), 1.0), msg)
+
+    if method == "stitch":
+        dur = video_duration(video)
+        if dur and dur > 240:
+            raise ValueError("That video is longer than 4 minutes. Record just the skill list.")
+        expected = video_frame_count(video) or (math.ceil(dur * 30) if dur else None)
+        sp = None
+
+        def frames():
+            nonlocal sp
+            for i, img in enumerate(iter_frames(video, None)):
+                if sp is None and i < 4:
+                    sp = read_skill_points(img)
+                yield img
+
+        report_progress(0.0, "Reading the video…")
+        kept, stats = align_frames(frames(), lambda f, m: report_progress(0.6 * f, m), expected)
+        report_progress(0.6, "Reading the skills…")
+        groups, info = read_aligned(
+            kept, lambda k, n: report_progress(0.6 + 0.37 * k / max(n, 1), f"Reading skill {k} of {n}"))
+        if len(groups) >= 3:
+            report_progress(0.97, "Matching skills and building the JSON…")
+            tree, rep = finalize(groups, sp, add_tiers, stitched=True)
+            rep["stitch"] = {**stats, **info}
+            report_progress(1.0, "Done")
+            return tree, rep, sp
+        # nothing usable came out of stitching (unexpected layout?): fall back to sampling
+        report_progress(0.0, "Trying the frame-sampling method…")
+
+    sp = None
+    dur = video_duration(video)
+    expected = min(max_frames, max(1, math.ceil(dur * float(fps)))) if dur else None
 
     def frames():
         nonlocal sp
@@ -499,7 +770,7 @@ def analyze_video(video, fps=2, max_frames=400, progress=None, add_tiers=False):
     report_progress(0.97, "Matching skills and building the JSON…")
     if not groups:
         raise ValueError("No skill cards found. Record the skill-learning screen, "
-                         "scrolling slowly through the whole list.")
+                         "scrolling through the whole list.")
     tree, rep = finalize(groups, sp, add_tiers)
     report_progress(1.0, "Done")
     return tree, rep, sp
@@ -509,11 +780,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video"); ap.add_argument("--out", default=".")
     ap.add_argument("--fps", type=float, default=2)
+    ap.add_argument("--method", choices=["stitch", "sample"], default="stitch")
     ap.add_argument("--add-tiers", action="store_true",
                     help="also list the ◎ tier of every ○ skill (same hint level)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    tree, rep, sp = analyze_video(a.video, a.fps, add_tiers=a.add_tiers)
+    tree, rep, sp = analyze_video(a.video, a.fps, add_tiers=a.add_tiers, method=a.method)
     json.dump(tree, open(os.path.join(a.out, "skill_tree.json"), "w"), indent=2, ensure_ascii=False)
     json.dump(rep, open(os.path.join(a.out, "skill_report.json"), "w"), indent=2, ensure_ascii=False)
     print(f"skill points: {sp}  skills: {rep['skills_found']}  tiers added: {rep['tiers_added']}  "

@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-13-e"
-COMPATIBLE_SCRIPTS = {"2026-12-13-d"}      # skill_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-13-g"
+COMPATIBLE_SCRIPTS = {"2026-12-13-g"}      # skill_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -128,6 +128,10 @@ def render_results(tree, rep, sp):
     st.success(f"Skill points: {sp if sp is not None else 'not read'} · "
                f"{len(tree['buyable_skills'])} buyable skills · "
                f"{len(tree['acquired_skills'])} obtained")
+    sti = rep.get("stitch") or {}
+    if sti.get("suspected_missing_cards"):
+        st.warning(f"The scroll may have been too fast or jumped: about {sti['suspected_missing_cards']} "
+                   "skill(s) may be missing. Record again a little slower and compare.")
     extra = []
     if rep.get("tiers_added"):
         extra.append(f"Added {rep['tiers_added']} ◎ tier entries (same hint level as their ○ skill).")
@@ -192,7 +196,8 @@ def render_job(job):
 def render_new_job_form():
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
     add_tiers = st.checkbox("Also add the ◎ tier of each ○ skill (same hint level)", value=False)
-    fps = st.select_slider("Frames per second to read", options=[1, 2, 3, 4], value=2)
+    fps = 2        # only used by the fallback sampler; the normal method reads every frame
+    st.caption("Scroll at whatever speed is comfortable, as long as the list never jumps.")
     st.caption("Wait until the progress bar appears before switching apps (the upload has to "
                "finish first).")
     if up is not None and st.button("Make skill_tree.json", type="primary"):
