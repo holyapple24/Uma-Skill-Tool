@@ -1,4 +1,4 @@
-"""Streamlit app: upload a skill-list screen recording, get skill_tree.json."""
+"""Streamlit app: upload a screen recording of the end of a career, get career_data.json."""
 import io
 import json
 import os
@@ -17,14 +17,14 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT_PATH = os.path.join(HERE, "skill_video_to_json.py")
+SCRIPT_PATH = os.path.join(HERE, "career_video_to_json.py")
 
 
 @st.cache_resource
 def _load_tool(digest):
-    """Load skill_video_to_json.py straight from disk, keyed by its content hash, so an
+    """Load career_video_to_json.py straight from disk, keyed by its content hash, so an
     old copy that's still cached in memory can never be used after the file is updated."""
-    spec = importlib.util.spec_from_file_location("skill_video_to_json_" + digest[:10], SCRIPT_PATH)
+    spec = importlib.util.spec_from_file_location("career_video_to_json_" + digest[:10], SCRIPT_PATH)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
@@ -42,11 +42,11 @@ def get_tool():
 
 S, _SRC = get_tool()
 
-MAX_FRAMES = 400
+GRADES = {1: "G", 2: "F", 3: "E", 4: "D", 5: "C", 6: "B", 7: "A", 8: "S"}
 
 
-def run_analysis(path, fps, progress=None, add_tiers=False, add_evolved=True):
-    return S.analyze_video(path, fps, MAX_FRAMES, progress, add_tiers, "stitch", add_evolved)
+def run_analysis(path, progress=None, add_evolved=True):
+    return S.analyze_video(path, progress, add_evolved)
 
 
 def share_button(text, filename):
@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-14-a"
-COMPATIBLE_SCRIPTS = {"2026-12-14-a"}      # skill_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-15-career-a"
+COMPATIBLE_SCRIPTS = {"2026-12-15-career-a"}      # career_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -87,7 +87,7 @@ def get_jobs():
     return {}
 
 
-def start_job(path, name, fps, add_tiers, add_evolved=True):
+def start_job(path, name, add_evolved=True):
     """Run the analysis in a server-side thread so it keeps going if the browser tab is
     backgrounded or the connection drops. The page just re-attaches to the job later."""
     jobs = get_jobs()
@@ -98,7 +98,7 @@ def start_job(path, name, fps, add_tiers, add_evolved=True):
     job_id = uuid.uuid4().hex[:10]
     job = {"id": job_id, "name": name, "status": "running", "frac": 0.0,
            "msg": "Starting…", "started": now, "finished": None,
-           "error": None, "tree": None, "rep": None, "sp": None}
+           "error": None, "career": None, "rep": None}
     jobs[job_id] = job
 
     def on_progress(frac, msg):
@@ -106,8 +106,8 @@ def start_job(path, name, fps, add_tiers, add_evolved=True):
 
     def work():
         try:
-            tree, rep, sp = run_analysis(path, fps, on_progress, add_tiers, add_evolved)
-            job.update(tree=tree, rep=rep, sp=sp, status="done", frac=1.0)
+            career, rep = run_analysis(path, on_progress, add_evolved)
+            job.update(career=career, rep=rep, status="done", frac=1.0)
         except ValueError as e:
             job.update(status="error", error=str(e))
         except Exception as e:                       # keep the app alive whatever goes wrong
@@ -124,61 +124,82 @@ def start_job(path, name, fps, add_tiers, add_evolved=True):
 
 
 # ---------------------------------------------------------------- page pieces
-def render_results(tree, rep, sp):
-    st.success(f"Skill points: {sp if sp is not None else 'not read'} · "
-               f"{len(tree['buyable_skills'])} buyable skills · "
-               f"{len(tree['acquired_skills'])} obtained")
-    sti = rep.get("stitch") or {}
-    if sti.get("suspected_missing_cards"):
-        st.warning(f"The scroll may have been too fast or jumped: about {sti['suspected_missing_cards']} "
-                   "skill(s) may be missing. Record again a little slower and compare.")
-    uma = rep.get("uma")
-    if uma:
-        st.info(f"Uma: **{uma['name']}** (from her unique skill {uma['unique_skill']}"
-                + (f"; card {uma['card_id']}" if uma.get("card_id") else "") + ")")
-    if rep.get("evolutions"):
+def render_results(career, rep):
+    ci = career["single_mode_load_common"]["chara_info"]
+    ex = career["video_extras"]
+    tree = ex["skill_tree"]
+    uma = ex.get("uma") or {}
+    title = (f"[{uma['outfit_title']}] " if uma.get("outfit_title") else "") + (uma.get("name") or "Unknown Uma")
+    fans = ci.get("fans")
+    st.success(f"{title} · fans {fans:,}" if isinstance(fans, int) else f"{title} · fans not read")
+    st.write(f"Skill points: {ci.get('skill_point', 'not read')} · "
+             f"{len(tree['buyable_skills'])} buyable skills · {len(tree['acquired_skills'])} obtained")
+    for w in rep.get("warnings", []):
+        st.warning(w)
+    if rep.get("notes"):
+        st.info("Worth a quick check:\n\n" + "\n".join(f"- {n}" for n in rep["notes"]))
+    if ci.get("card_id"):
+        st.caption(f"card_id {ci['card_id']} (from her unique skill {uma.get('unique_skill')})")
+
+    names = ["speed", "stamina", "power", "guts", "wiz"]
+    if any(n in ci for n in names):
+        st.subheader("Stats")
+        growth = ex.get("growth_rate_percent") or {}
+        st.dataframe([{"Stat": n.capitalize() if n != "wiz" else "Wit", "Value": ci.get(n),
+                       "Cap": ci.get("max_" + n), "Growth %": growth.get(n)} for n in names],
+                     use_container_width=True, hide_index=True)
+    apt_rows = [("Turf", "proper_ground_turf"), ("Dirt", "proper_ground_dirt"),
+                ("Sprint", "proper_distance_short"), ("Mile", "proper_distance_mile"),
+                ("Medium", "proper_distance_middle"), ("Long", "proper_distance_long"),
+                ("Front", "proper_running_style_nige"), ("Pace", "proper_running_style_senko"),
+                ("Late", "proper_running_style_sashi"), ("End", "proper_running_style_oikomi")]
+    if any(k in ci for _, k in apt_rows):
+        st.subheader("Aptitudes")
+        st.dataframe([{"Aptitude": n, "Grade": GRADES.get(ci.get(k), "?"), "Value": ci.get(k)}
+                      for n, k in apt_rows], use_container_width=True, hide_index=True)
+    srep = rep.get("skills") or {}
+    if srep.get("evolutions"):
         st.info("Evolved skills added (conditions assumed met, cost and hint copied from the base skill):\n\n"
-                + "\n".join(f"- {e['from']} → {e['to']}" for e in rep["evolutions"]))
-    if rep.get("evolution_unmatched"):
+                + "\n".join(f"- {e['from']} → {e['to']}" for e in srep["evolutions"]))
+    if srep.get("evolution_unmatched"):
         st.warning("Marked Evo, but I couldn't pair an evolved skill for: "
-                   + ", ".join(rep["evolution_unmatched"]))
-    extra = []
-    if rep.get("tiers_added"):
-        extra.append(f"Added {rep['tiers_added']} ◎ tier entries (same hint level as their ○ skill).")
-    if rep.get("skipped_debuffs"):
-        extra.append("Skipped debuff skills: " + ", ".join(rep["skipped_debuffs"]) + ".")
-    if extra:
-        st.info("  \n".join(extra))
-    if rep.get("ambiguous_ids"):
+                   + ", ".join(srep["evolution_unmatched"]))
+    if srep.get("skipped_debuffs"):
+        st.info("Skipped debuff skills: " + ", ".join(srep["skipped_debuffs"]) + ".")
+    if srep.get("ambiguous_ids"):
         st.warning("These names match more than one game skill, so I picked the lowest ID — "
-                   "double-check them in the optimizer: "
-                   + ", ".join(f"{a['name']} ({a['chosen']})" for a in rep["ambiguous_ids"]))
-    if rep.get("missing_ids"):
-        st.info(f"{rep['skills_with_real_id']} skills have real game IDs. "
-                f"{len(rep['missing_ids'])} don't yet (they import by name): "
-                + ", ".join(rep["missing_ids"]))
-    if rep["needs_review"]:
-        st.warning("Worth a quick check:\n\n" + "\n".join(
-            f"- {r['name']}: {', '.join(r['notes'])}" for r in rep["needs_review"]))
-    st.dataframe([{"Skill": b["name"], "Cost shown": b["discountedCost"],
-                   "Base cost": b["baseCost"], "Hint % off": b["discountPercent"],
-                   "Tier": "gold" if b["rarity"] == 2 else "normal"}
-                  for b in tree["buyable_skills"]], use_container_width=True)
+                   "double-check them: " + ", ".join(f"{a['name']} ({a['chosen']})" for a in srep["ambiguous_ids"]))
+    if srep.get("missing_ids"):
+        st.info(f"{len(srep['missing_ids'])} skills don't have a game ID yet (they keep a placeholder "
+                "negative ID and are left out of skill_array / skill_tips_array): "
+                + ", ".join(srep["missing_ids"]))
+    if srep.get("needs_review"):
+        st.warning("Skills worth a quick check:\n\n" + "\n".join(
+            f"- {r['name']}: {', '.join(r['notes'])}" for r in srep["needs_review"]))
+    if tree["buyable_skills"]:
+        st.subheader("Skills")
+        st.dataframe([{"Skill": b["name"], "Cost shown": b["discountedCost"],
+                       "Base cost": b["baseCost"], "Hint % off": b["discountPercent"],
+                       "Tier": "gold" if b["rarity"] == 2 else "normal"}
+                      for b in tree["buyable_skills"]], use_container_width=True, hide_index=True)
+
+    career_txt = json.dumps(career, indent=2, ensure_ascii=False)
+    rep_txt = json.dumps(rep, indent=2, ensure_ascii=False, default=str)
     tree_txt = json.dumps(tree, indent=2, ensure_ascii=False)
-    rep_txt = json.dumps(rep, indent=2, ensure_ascii=False)
     st.caption("On iPhone, tap this, then choose Save to Files:")
-    share_button(tree_txt, "skill_tree.json")
+    share_button(career_txt, "career_data.json")
     # octet-stream makes iPhone Safari download the file instead of opening a viewer
-    st.download_button("Download skill_tree.json", tree_txt,
-                       file_name="skill_tree.json", mime="application/octet-stream")
+    st.download_button("Download career_data.json", career_txt,
+                       file_name="career_data.json", mime="application/octet-stream")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("career_data.json", career_txt)
+        z.writestr("career_report.json", rep_txt)
         z.writestr("skill_tree.json", tree_txt)
-        z.writestr("skill_report.json", rep_txt)
-    st.download_button("Download both as a .zip (if the file won't save)", buf.getvalue(),
-                       file_name="uma_skill_files.zip", mime="application/zip")
+    st.download_button("Download all as a .zip (if the file won't save)", buf.getvalue(),
+                       file_name="uma_career_files.zip", mime="application/zip")
     with st.expander("Or copy the JSON text"):
-        st.code(tree_txt, language="json")
+        st.code(career_txt, language="json")
 
 
 def render_job(job):
@@ -197,7 +218,7 @@ def render_job(job):
     else:
         took = int((job["finished"] or time.time()) - job["started"])
         st.caption(f"{job['name']} · finished in {took}s")
-        render_results(job["tree"], job["rep"], job["sp"])
+        render_results(job["career"], job["rep"])
     if job["status"] != "running" and st.button("Start a new video"):
         st.query_params.clear()
         st.rerun()
@@ -207,17 +228,18 @@ def render_new_job_form():
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
     add_evolved = st.checkbox("Add evolved skills (for skills marked Evo, assuming evolution conditions are met)",
                               value=True)
-    add_tiers = st.checkbox("Also add the ◎ tier of each ○ skill (same hint level)", value=False)
-    fps = 2        # only used by the fallback sampler; the normal method reads every frame
+    st.caption("Record these in one video, in any order: the Complete Career screen (Attributes tab), "
+               "the Details popup (tap Details, then leave it open for a second), and the skill-learning "
+               "list scrolled from top to bottom.")
     st.caption("Scroll at whatever speed is comfortable, as long as the list never jumps.")
     st.caption("Wait until the progress bar appears before switching apps (the upload has to "
                "finish first).")
-    if up is not None and st.button("Make skill_tree.json", type="primary"):
+    if up is not None and st.button("Make career_data.json", type="primary"):
         suffix = os.path.splitext(up.name)[1] or ".mp4"
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
             f.write(up.getbuffer())
             path = f.name
-        st.query_params["job"] = start_job(path, up.name, fps, add_tiers, add_evolved)
+        st.query_params["job"] = start_job(path, up.name, add_evolved)
         st.rerun()
 
 
@@ -237,17 +259,18 @@ def render_recent_jobs():
 
 
 def main():
-    st.set_page_config(page_title="Uma skill video to JSON", page_icon="🐎")
-    st.title("Uma skill video → skill_tree.json")
-    st.write("Upload a screen recording of the skill-learning list, scrolled slowly "
-             "from top to bottom. Costs and hint levels are read from the screen.")
+    st.set_page_config(page_title="Uma career video to JSON", page_icon="🐎")
+    st.title("Uma career video → career_data.json")
+    st.write("Upload a screen recording of the end of a career. Stats, aptitudes, fans, skill points "
+             "and every skill's cost and hint level are read from the screen and written in the same "
+             "layout umadump uses for an active career.")
     if (S is None or getattr(S, "SCRIPT_VERSION", None) not in COMPATIBLE_SCRIPTS
-            or not hasattr(S, "analyze_video") or not hasattr(S, "id_table_status")):
+            or not hasattr(S, "analyze_video") or not hasattr(S, "skills_module")):
         found = None
         if _SRC:
             m = re.search(r'SCRIPT_VERSION\s*=\s*"([^"]+)"', _SRC[2])
             found = m.group(1) if m else "none (old file)"
-        st.error(f"skill_video_to_json.py doesn't match this streamlit_app.py "
+        st.error(f"career_video_to_json.py doesn't match this streamlit_app.py "
                  f"(app version {APP_VERSION} needs script version "
                  f"{', '.join(sorted(COMPATIBLE_SCRIPTS))}; found {found}). "
                  "Check the diagnostics below.")
@@ -260,10 +283,14 @@ def main():
                 "files in app folder": sorted(os.listdir(HERE))[:60],
             })
         st.stop()
+    if not os.path.exists(os.path.join(HERE, "skill_video_to_json.py")):
+        st.error("skill_video_to_json.py wasn't found next to the app. It reads the skill list, so "
+                 "upload it to the same folder as streamlit_app.py.")
+        st.stop()
     if not os.path.exists(os.path.join(HERE, "skill_info.json")):
         st.warning("skill_info.json wasn't found next to the app, so the Uma can't be identified and "
                    "evolved skills won't be added. Upload skill_info.json to the same folder.")
-    n_ids, ids_path = S.id_table_status()
+    n_ids, ids_path = S.skills_module().id_table_status()
     if ids_path is None:
         st.error("skill_ids.json wasn't found next to the app, so skills will get placeholder "
                  "(negative) IDs. Upload skill_ids.json to the same folder as streamlit_app.py.")

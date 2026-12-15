@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-14-a"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-15-career-a"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -579,7 +579,7 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
         for bi, ci, sc in sorted(pairs, key=lambda p: -bases[p[0]][0]):     # insert back to front
             k, b = bases[bi]
             eid, ename, _ = cands[ci]
-            buyable.insert(k + 1, {**b, "skillId": eid, "name": ename, "rarity": 2})
+            buyable.insert(k + 1, {**b, "skillId": eid, "name": ename, "rarity": 2, "evolvedFrom": b["name"]})
             evolutions.append({"from": b["name"], "to": ename, "to_id": eid, "match_score": sc})
             report.append({"name": ename, "cost": b["discountedCost"], "hint_percent": b["discountPercent"],
                            "gold": True, "mark": "", "purple_x_card": False, "ready_to_evolve": False,
@@ -793,7 +793,11 @@ def read_aligned(kept, progress=None):
                 progress(k + 1, len(clusters))
             if len(norm(c["name"])) < 3:
                 continue
-            g = find_group(groups, c["name"])
+            # Every cluster is a different spot in the list, so it is a different card. Only merge
+            # with the previous card when it sits at (almost) the same spot, i.e. the same card
+            # seen again after a small alignment drift. Matching by name alone wrongly merged
+            # look-alike skills such as 'Standard Distance' and 'Non-Standard Distance'.
+            g = groups[-1] if groups and abs(gy - ys[-1]) < PITCH * 0.5 else None
             if g is None:
                 g = {"key": norm(c["name"]), "obs": []}
                 groups.append(g)
