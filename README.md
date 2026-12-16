@@ -5,8 +5,9 @@ umadump's active-career data (`single_mode_load_common.chara_info`).
 
 ## Record
 One video (portrait iPhone recording, same shape as 1180×2556), any order:
-1. **Complete Career** screen, Attributes tab (fans, the five current stats, aptitudes)
-2. Tap **Details** and leave the popup open ~1 second (stat caps, growth rates, potential level, stars). Optional for current stats: they are read from the Complete Career screen if you skip it or go fast
+1. **Complete Career** screen: Attributes tab (fans, the five current stats, aptitudes), then the **Skills** tab
+   (the skills you already have -> `skill_array`; scroll slowly and pause on each page if there are more than fit)
+2. Tap **Details** and leave the popup open ~1 second (stat caps, growth rates, potential level, stars, and every active condition). Optional for current stats: they are read from the Complete Career screen if you skip it or go fast
 3. **Skills / Learn** list, scrolled top to bottom (skill points, costs, hint levels, obtained skills)
 
 Anything missing is reported as a warning and left out of the JSON, never guessed.
@@ -56,4 +57,9 @@ Things the video code does that are inferred (they matched that one dump, but ar
 - Conditions: the first condition on the Details popup's Conditions tab is read and mapped to `chara_effect_id_array`.
   Known IDs live in `condition_ids.json` (currently only `practice perfect ○` = 10, taken from a real dump). To add one,
   put e.g. `"fast learner": <id>` in that file; the ID is the number in `chara_effect_id_array` of a dump that has it.
+- `skill_array` also comes from the Complete Career Skills tab (names matched to IDs, unioned with the learn list's
+  'Obtained' cards). Skill Pts and fans are read from that screen too when the Attributes tab isn't recorded.
+- All active conditions on the popup are read, not just the first. IDs known so far are in `condition_ids.json`
+  (Fast Learner still needs its ID from a dump).
+- Any field normally read from the video that couldn't be read this time is named in a warning as a PLACEHOLDER.
 

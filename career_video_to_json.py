@@ -18,7 +18,7 @@ Screens it understands (it finds them by itself, in any order):
 Usage:  python career_video_to_json.py recording.mp4 [--out DIR]
 Needs:  ffmpeg, tesseract, and  pip install opencv-python-headless pytesseract numpy
 """
-SCRIPT_VERSION = "2026-12-16-career-c"
+SCRIPT_VERSION = "2026-12-16-career-d"
 
 import argparse, collections, copy, hashlib, heapq, importlib.util, json, math, os, re, subprocess, sys
 
@@ -99,11 +99,13 @@ def _hsv(region):
 
 def classify(im):
     """Which screen is this frame? 'popup' (Umamusume Details), 'cc' (Complete Career, Attributes
-    tab), 'learn' (skill list, nothing on top of it) or 'other' (transitions, Control Center...)."""
+    tab), 'cc_skills' (Complete Career, Skills tab), 'learn' (skill list, nothing on top of it) or 'other' (transitions, Control Center...)."""
     if _frac(_hsv(im[270:340:2, 150:1050:2]), 30, 55, 150) > 0.6:           # green popup header
         return "popup"
     if _frac(_hsv(im[735:790:2, 580:840:2]), 30, 55, 150) > 0.7:            # green Attributes tab
         return "cc"
+    if _frac(_hsv(im[745:795:2, 880:1130:2]), 30, 55, 150) > 0.7:            # green Skills tab (Complete Career)
+        return "cc_skills"
     tag = _hsv(im[850:900:2, 500:650:2]).reshape(-1, 3).mean(0)             # green 'Skill Points' tag
     confirm = _frac(_hsv(im[2100:2150:2, 380:800:2]), 30, 60, 120)          # undimmed Confirm button
     if 44 <= tag[0] <= 90 and tag[1] > 70 and tag[2] > 150 and confirm > 0.8:   # hue varies with the phone's colour handling
@@ -221,35 +223,47 @@ except (OSError, ValueError):
     pass
 
 
-def read_condition(img):
-    """Name of the first orange condition banner under the popup's Conditions tab (None if none)."""
-    hsv = _hsv(img)
-    o = (hsv[..., 0] >= 8) & (hsv[..., 0] <= 20) & (hsv[..., 1] > 140) & (hsv[..., 2] > 190)
-    rows = np.where(o[1250:1800, 100:1080].mean(axis=1) > 0.6)[0] + 1250
-    if len(rows) < 40:
-        return None
-    a = int(rows[0]); b = a
-    for r_ in rows[1:]:
-        if r_ - b > 3:
-            break
-        b = int(r_)
-    band = img[a:b + 1, 100:1080]
-    if not 45 <= band.shape[0] <= 95:                       # header bar only, not the description block
-        return None
-    m = (band[..., 2] > 150).astype(np.uint8)
+def _banner_header(img, a, b):
+    """Name printed in the header (top part) of one orange condition banner, with its ○/◎ if it has one."""
+    h = b - a
+    band = img[a + 4:a + max(40, int(h * 0.42)), 100:1080]
+    m = (band[..., 2] > 135).astype(np.uint8)              # cream text on orange: the blue channel separates them
     n, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
-    comps = sorted([tuple(int(v) for v in st[i][:4]) for i in range(1, n) if st[i][4] > 12], key=lambda c: c[0])
-    mark, cut = "", band.shape[1]            # most conditions (Fast Learner, ...) have no ○/◎ at all
+    comps = sorted([tuple(int(v) for v in st[i][:4]) for i in range(1, n)
+                    if st[i][4] > 12 and st[i][3] >= 10],   # thin lines (the divider under the name) aren't glyphs
+                   key=lambda c: c[0])
+    mark, cut = "", band.shape[1]
     if len(comps) > 3:
-        x, y, w, h = comps[-1]
+        x, y, w, hh = comps[-1]
         gap = x - max(c[0] + c[2] for c in comps[:-1])
-        if 0.75 <= w / max(h, 1) <= 1.3 and h >= 20 and gap >= 8:
+        if 0.75 <= w / max(hh, 1) <= 1.3 and hh >= 20 and gap >= 8:
             cut = x - 4
-            inner = m[y + int(h * .32):y + int(h * .68), x + int(w * .32):x + int(w * .68)]
+            inner = m[y + int(hh * .32):y + int(hh * .68), x + int(w * .32):x + int(w * .68)]
             mark = "◎" if inner.size and inner.mean() > 0.35 else "○"
     t = _ocr(255 - cv2.resize(m[:, :cut] * 255, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), "--psm 7")
     t = re.sub(r"[^A-Za-z' ]", "", t).strip()
+    t = re.sub(r"^(?:[A-Za-z]{1,2}\s+)+(?=[A-Za-z]{3,})", "", t)      # stray specks read as 1-2 letter words
     return f"{t} {mark}".strip() if len(t) >= 4 else None
+
+
+def read_conditions(img):
+    """Every orange condition banner visible under the popup's Conditions tab, top to bottom -> names."""
+    hsv = _hsv(img)
+    o = (hsv[..., 0] >= 6) & (hsv[..., 0] <= 20) & (hsv[..., 1] > 130) & (hsv[..., 2] > 180)
+    rows = np.where(o[1200:2100, 60:74].mean(axis=1) > 0.8)[0] + 1200   # the banners' left padding: no text in it
+    segs = []
+    for r in rows:
+        if segs and r - segs[-1][1] <= 8:
+            segs[-1][1] = int(r)
+        else:
+            segs.append([int(r), int(r)])
+    names = []
+    for a, b in segs:
+        if b - a >= 100:                                    # a whole banner, not a stray orange patch
+            nm = _banner_header(img, a, b)
+            if nm:
+                names.append(nm)
+    return names
 
 
 def read_popup(img):
@@ -278,7 +292,7 @@ def read_popup(img):
         s = hsv[:, cx - 14:cx + 14]
         stars += int(((s[..., 0] >= 15) & (s[..., 0] <= 32) & (s[..., 1] > 110) & (s[..., 2] > 180)).mean() > 0.25)
     r["stars"] = stars
-    r["condition"] = read_condition(img)
+    r["conditions"] = read_conditions(img)
     return r
 
 
@@ -330,11 +344,26 @@ def read_cc_stats(img):
     return out
 
 
+def read_cc_skill_points(img):
+    """'Skill Pts 2798' on the Skills button of the Complete Career screen (works on both tabs)."""
+    g = img[2118:2166, 215:480].max(axis=2)
+    m = (g < 150).astype(np.uint8) * 255
+    t = pytesseract.image_to_string(255 - cv2.resize(m, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC),
+                                    config="--psm 7")
+    mm = re.search(r"[Pp]ts\W*(\d[\d,.]*)", t) or re.search(r"(\d[\d,.]*)\s*p", t)
+    return _int(re.sub(r"\D", "", mm.group(1)), 0, 99999) if mm else None
+
+
+def read_cc_fans(img):
+    """Fan count at the top of the Complete Career screen (the same on the Attributes and Skills tabs)."""
+    return _int(_ocr(_otsu(img[648:695, 820:1000]), "--psm 7 -c tessedit_char_whitelist=0123456789,"), 0, 10 ** 10)
+
+
 def read_cc(img):
     stats = read_cc_stats(img)
-    fans = _int(_ocr(_otsu(img[648:695, 820:1000]), "--psm 7 -c tessedit_char_whitelist=0123456789,"), 0, 10 ** 10)
+    fans = read_cc_fans(img)
     apt, notes = read_aptitudes(img, APT_CC, half=26)
-    return {"fans": fans, "aptitudes": apt, "aptitude_notes": notes, "stats": stats}
+    return {"fans": fans, "aptitudes": apt, "aptitude_notes": notes, "stats": stats, "sp": read_cc_skill_points(img)}
 
 
 # ------------------------------------------------------------------ one pass over the video
@@ -348,12 +377,13 @@ def scan(video, progress=None):
     if dur and dur > 240:
         raise ValueError("That video is longer than 4 minutes. Record just the career-end screens.")
     expected = S.video_frame_count(video) or (math.ceil(dur * 30) if dur else None)
-    found = {"counts": collections.Counter(), "cc": [], "popup": [], "sp": None}
+    found = {"counts": collections.Counter(), "cc": [], "popup": [], "ccs": [], "sp": None}
     popup_heap, cc_seen, learn_seen = [], 0, 0
+    ccs_prev = ccs_kept = None
     buf = np.zeros((S.FRAME_Y0 + S.FRAME_H, W, 3), np.uint8)
 
     def learn_frames():
-        nonlocal cc_seen, learn_seen
+        nonlocal cc_seen, learn_seen, ccs_prev, ccs_kept
         for n, im in enumerate(iter_full_frames(video)):
             if progress and expected and n % 5 == 0:
                 progress(0.55 * min(n + 1, expected) / expected,
@@ -370,6 +400,15 @@ def scan(video, progress=None):
                 if cc_seen % 12 == 0 and len(found["cc"]) < 5:
                     found["cc"].append(im.copy())
                 cc_seen += 1
+            elif kind == "cc_skills":
+                # the list scrolls: keep a frame whenever it is standing still and shows something new
+                small = cv2.cvtColor(im[805:1585:4, 662:1120:4], cv2.COLOR_RGB2GRAY).astype(np.int16)
+                still = ccs_prev is not None and float(np.abs(small - ccs_prev).mean()) < 2.0
+                if still and (ccs_kept is None or float(np.abs(small - ccs_kept).mean()) > 5.0) \
+                        and len(found["ccs"]) < 30:
+                    found["ccs"].append(im.copy())
+                    ccs_kept = small
+                ccs_prev = small
             elif kind == "popup":
                 # keep the sharpest frames: the popup fades in, so early frames are washed out
                 score = float(cv2.cvtColor(im[770:860:3, 40:1140:3], cv2.COLOR_RGB2GRAY).std())
@@ -408,6 +447,9 @@ def base_uma_name(full):
     return re.sub(r"\s*\([^)]*\)\s*$", "", full or "").strip()
 
 
+VIDEO_READABLE = {"card_id", "fans", "skill_point", "speed", "stamina", "power", "guts", "wiz", "max_speed",
+                  "max_stamina", "max_power", "max_guts", "max_wiz", "rarity", "talent_level",
+                  "skill_array", "skill_tips_array", "chara_effect_id_array"} | set(APTITUDE_FIELDS.values())
 FILLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "filler_template.json")
 LIST_FIELDS = ("nickname_id_array", "disable_skill_id_array", "route_race_id_array", "guest_outing_info_array",
                "skill_upgrade_info_array", "evaluation_info_array", "training_level_info_array",
@@ -449,6 +491,30 @@ def export_career(career):
     return {k: v for k, v in career.items() if k != "video_extras"}
 
 
+def read_cc_skill_names(frames, S):
+    """Acquired skills from the Complete Career > Skills tab frames -> (full names, names without an ID).
+    A name is accepted when it matches a known skill exactly in one frame or in two or more frames
+    (rows are blurry while scrolling, so a single fuzzy read isn't trusted)."""
+    table = S.id_table()
+    seen = collections.OrderedDict()          # full name -> [frames seen, exact read seen]
+    junk = collections.Counter()
+    for im in frames:
+        for name, mark, _y in S.read_list_names(im):
+            key = re.sub(r"[^a-z0-9]", "", name.lower())
+            exact = key in table[2]
+            full = S.snap_name(name, table)
+            full = f"{full} {mark}".strip()
+            if S.lookup_ids(full, table):
+                rec = seen.setdefault(full, [0, False])
+                rec[0] += 1
+                rec[1] = rec[1] or exact
+            else:
+                junk[full] += 1
+    names = [n for n, (cnt, exact) in seen.items() if exact or cnt >= 2]
+    unmatched = [n for n, c in junk.items() if c >= 2 and len(n) >= 4]
+    return names, unmatched
+
+
 def build_career(found, progress=None, add_evolved=True):
     S = skills_module()
     rep = {"screens_found": dict(found["counts"]), "warnings": [], "notes": []}
@@ -460,18 +526,29 @@ def build_career(found, progress=None, add_evolved=True):
         rep["popup_frames_read"] = len(reads)
     else:
         rep["warnings"].append("No 'Umamusume Details' popup in the video, so stat caps, growth rates, "
-                               "stars and potential level are missing (the five current stats were still "
-                               "read from the Complete Career screen). Tap Details during the recording.")
+                               "stars and potential level are missing. Tap Details during the recording.")
     if found["cc"]:
         ccs = [read_cc(im) for im in found["cc"]]
         fans, _, _ = _vote([c["fans"] for c in ccs])
         apt = {k: _vote([c["aptitudes"].get(k) for c in ccs])[0] for k in APTITUDE_FIELDS}
-        cc = {"fans": fans, "aptitudes": apt,
+        cc = {"fans": fans, "aptitudes": apt, "sp": _vote([c.get("sp") for c in ccs])[0],
               "stats": {k: _vote([c["stats"].get(k) for c in ccs])[0] for k in STAT_NAMES}}
         if fans is None:
             rep["warnings"].append("Couldn't read the fan count from the Complete Career screen.")
-    else:
-        rep["warnings"].append("No Complete Career (Attributes tab) screen in the video, so the fan count is missing.")
+    # the Skills tab of the same screen also shows fans and skill points: use it when the Attributes tab is missing
+    if found.get("ccs") and (not cc or cc.get("fans") is None or cc.get("sp") is None):
+        f2 = _vote([read_cc_fans(im) for im in found["ccs"]])[0]
+        p2 = _vote([read_cc_skill_points(im) for im in found["ccs"]])[0]
+        cc = cc or {"fans": None, "aptitudes": {}, "stats": {}, "sp": None}
+        if cc.get("fans") is None:
+            cc["fans"] = f2
+        if cc.get("sp") is None:
+            cc["sp"] = p2
+    if not found["cc"]:
+        rep["warnings"].append("No Complete Career Attributes tab in the video, so the current stats and aptitudes "
+                               "come from the Details popup only.")
+    if (cc is None or cc.get("fans") is None) and not found["cc"]:
+        rep["warnings"].append("The fan count could not be read.")
 
     # aptitudes: popup is cleaner; use the Complete Career screen as the check or the fallback
     apt = {}
@@ -487,18 +564,33 @@ def build_career(found, progress=None, add_evolved=True):
 
     # skills
     tree, srep, sp = {"acquired_skills": [], "buyable_skills": []}, None, found["sp"]
+    if sp is None and cc and cc.get("sp") is not None:
+        sp = cc["sp"]                                   # Skill Pts on the Complete Career screen
+    cc_names, cc_unmatched = read_cc_skill_names(found.get("ccs", []), S)
+    if found.get("ccs"):
+        rep["cc_skills_tab"] = {"frames_read": len(found["ccs"]), "skills": cc_names, "unmatched": cc_unmatched}
+        rep["warnings"] += [f"Skills tab shows '{n}' but I couldn't match it to a skill ID; it was left out of "
+                            "skill_array." for n in cc_unmatched]
     kept = found["kept"]
     if kept:
         groups, info = S.read_aligned(kept, lambda k, n: progress and progress(0.55 + 0.35 * k / max(n, 1),
                                                                                f"Reading skill {k} of {n}"))
         if len(groups) >= 1:
-            tree, srep = S.finalize(groups, sp, False, stitched=True, add_evolved=add_evolved)
+            tree, srep = S.finalize(groups, sp, False, stitched=True, add_evolved=add_evolved,
+                                    extra_acquired=cc_names)
             srep["stitch"] = {**found["stats"], **info}
             if info.get("suspected_missing_cards"):
                 rep["warnings"].append(f"The skill list scrolled too fast in places: about "
                                        f"{info['suspected_missing_cards']} skill(s) may be missing.")
+    if srep is None and cc_names:                       # no learn list in the video: the Skills tab alone
+        tree, srep = S.finalize([], sp, False, stitched=True, add_evolved=False, extra_acquired=cc_names)
+        rep["warnings"].append("No skill-learning list in the video, so hint levels and costs are missing "
+                               "(acquired skills were read from the Complete Career Skills tab).")
     if srep is None:
         rep["warnings"].append("No skill list found in the video, so skills and skill points are missing.")
+    elif not found.get("ccs"):
+        rep["warnings"].append("The Complete Career screen's Skills tab isn't in the video, so skill_array comes "
+                               "only from the 'Obtained' cards in the learn list. Open the Skills tab and scroll it.")
     if sp is None and kept:
         rep["warnings"].append("Couldn't read the skill points.")
 
@@ -520,16 +612,23 @@ def build_career(found, progress=None, add_evolved=True):
         for name in STAT_NAMES:
             if popup["max"].get(name) is not None:
                 chara["max_" + name] = popup["max"][name]
-    seen = [r.get("condition") for r in reads] if found["popup"] else []
-    cond, _, _ = _vote([c.lower() if c else None for c in seen])
-    chara["chara_effect_id_array"] = []
-    if cond:
-        if cond in CONDITION_IDS:
-            chara["chara_effect_id_array"].append(CONDITION_IDS[cond])
-        else:
-            rep["warnings"].append(f"Condition '{cond}' is on the Details popup but its ID isn't known to the "
-                                   "tool yet, so chara_effect_id_array is empty. Send a dump with it to add it.")
-        rep["notes"].append("only the first condition shown on the Details popup is read")
+    conds = []
+    if found["popup"]:
+        per_frame = [[c.lower() for c in r.get("conditions", [])] for r in reads]
+        n_with = sum(1 for p_ in per_frame if p_)
+        counts = collections.Counter(c for p_ in per_frame for c in set(p_))
+        order = []
+        for p_ in per_frame:                        # keep the on-screen order
+            for c in p_:
+                if c not in order:
+                    order.append(c)
+        conds = [c for c in order if counts[c] >= max(1, math.ceil(n_with * 0.4))]
+        chara["chara_effect_id_array"] = [CONDITION_IDS[c] for c in conds if c in CONDITION_IDS]
+        unknown = [c for c in conds if c not in CONDITION_IDS]
+        if unknown:
+            rep["warnings"].append("Conditions on the Details popup whose game ID isn't known yet (left out of "
+                                   "chara_effect_id_array): " + ", ".join(unknown) +
+                                   ". Add them to condition_ids.json once you know their IDs.")
     if cc and cc["fans"] is not None:
         chara["fans"] = cc["fans"]
     if popup and popup.get("stars"):
@@ -568,6 +667,7 @@ def build_career(found, progress=None, add_evolved=True):
         rep["warnings"].append("Obtained skills without a known ID (left out of skill_array): " + ", ".join(unknown))
 
     extras = {
+        "conditions_seen": conds,
         "source": "video",
         "script_version": SCRIPT_VERSION,
         "uma": {"name": base_uma_name(uma["name"]) if uma else (popup or {}).get("name"),
@@ -589,6 +689,10 @@ def build_career(found, progress=None, add_evolved=True):
                                    f"skill belongs to ({base_uma_name(uma['name'])}); card_id may be wrong.")
     career, filled = apply_filler(chara, extras)
     rep["filled_from_template"] = filled
+    readable = [k for k in filled if k in VIDEO_READABLE]
+    if readable:
+        rep["warnings"].append("These fields are normally read from the video but weren't this time, so they hold "
+                               "PLACEHOLDER values from filler_template.json, not your data: " + ", ".join(readable))
     if filled:
         rep["notes"].append(f"{len(filled)} fields the video can't show were filled from filler_template.json "
                             "(placeholders, not data from this run); see the 'filled' list in the report")
@@ -619,7 +723,7 @@ def analyze_video(video, progress=None, add_evolved=True):
 
     report(0.0, "Reading the video…")
     found = scan(video, report)
-    if not any(found["counts"].get(k) for k in ("cc", "popup", "learn")):
+    if not any(found["counts"].get(k) for k in ("cc", "cc_skills", "popup", "learn")):
         raise ValueError("None of the expected screens were found. Record the Complete Career screen, "
                          "the Umamusume Details popup and the skill-learning list.")
     report(0.55, "Reading the screens…")

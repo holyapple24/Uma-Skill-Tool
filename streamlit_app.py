@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-16-career-c"
-COMPATIBLE_SCRIPTS = {"2026-12-16-career-c"}      # career_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-16-career-d"
+COMPATIBLE_SCRIPTS = {"2026-12-16-career-d"}      # career_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -243,9 +243,10 @@ def render_new_job_form():
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
     add_evolved = st.checkbox("Add evolved skills (for skills marked Evo, assuming evolution conditions are met)",
                               value=True)
-    st.caption("Record these in one video, in any order: the Complete Career screen (Attributes tab), "
-               "the Details popup (tap Details, then leave it open for a second), and the skill-learning "
-               "list scrolled from top to bottom.")
+    st.caption("Record these in one video, in any order: the Complete Career screen (Attributes tab, then "
+               "the Skills tab, scrolled slowly with a pause on each page), the Details popup (tap Details, then "
+               "leave it open for a second; scroll its Conditions tab if there are several conditions), and the "
+               "skill-learning list scrolled from top to bottom.")
     st.caption("Scroll at whatever speed is comfortable, as long as the list never jumps.")
     st.caption("Wait until the progress bar appears before switching apps (the upload has to "
                "finish first).")

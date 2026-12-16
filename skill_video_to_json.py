@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-16-career-c"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-16-career-d"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -164,12 +164,11 @@ def _name_mask(img, y0):
     return (g < max(60.0, bg * 0.6)).astype(np.uint8)
 
 
-def find_mark(img, y0):
+def find_mark_gray(reg, lo=22, hi=38):
     """Shape-based ○ / ◎ detection (OCR confuses them with all sorts of characters, especially
-    in a soft recording). The mark is the last glyph on the name line: a separate, roughly
-    square, letter-height component with a hollow centre (○) or a dot in it (◎).
+    in a soft recording). reg is the max-channel image of one name line. The mark is the last glyph:
+    a separate, roughly square, letter-height component with a hollow centre (○) or a dot in it (◎).
     Returns (mark or '', x where the mark starts or None)."""
-    reg = img[y0 + 12:y0 + 66, NAME_X0:NAME_X1].max(axis=2)
     m = (reg < float(np.percentile(reg, 80)) * 0.76).astype(np.uint8)    # the ring is lighter than the text
     n, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
     comps = sorted([tuple(st[i][:4]) for i in range(1, n) if st[i][4] > 12], key=lambda r: r[0])
@@ -177,8 +176,8 @@ def find_mark(img, y0):
         return "", None
     x, y, w, h = comps[-1]
     prev_right = max(c[0] + c[2] for c in comps[:-1])
-    # frames are all normalised to 1180 px wide, so the ring is always about 30 px across
-    if not (22 <= h <= 38 and 22 <= w <= 38 and 0.78 <= w / h <= 1.28 and x - prev_right >= 8):
+    # frames are all normalised to 1180 px wide, so the ring is always about 23-30 px across
+    if not (lo <= h <= hi and lo <= w <= hi and 0.78 <= w / h <= 1.28 and x - prev_right >= 8):
         return "", None
     cx0, cx1 = x + int(w * 0.32), x + int(w * 0.68)
     cy0, cy1 = y + int(h * 0.32), y + int(h * 0.68)
@@ -191,6 +190,43 @@ def find_mark(img, y0):
     if inner.size and inner.mean() < 0.12:
         return "○", x
     return "", None
+
+
+def find_mark(img, y0):
+    return find_mark_gray(img[y0 + 12:y0 + 66, NAME_X0:NAME_X1].max(axis=2))
+
+
+LIST_X0, LIST_X1, LIST_Y0, LIST_Y1 = 662, 1120, 805, 1585      # skill rows on the Complete Career Skills tab
+
+
+def read_list_names(img):
+    """Complete Career -> Skills tab: the names of the skills shown in the list, top to bottom.
+    Returns [(name, mark, y)]. Section bars (Unique / Passive / ...) are white-on-green and rows
+    cut off at the top or bottom of the panel are skipped; they show up whole in another frame."""
+    panel = img[LIST_Y0:LIST_Y1, LIST_X0:LIST_X1].max(axis=2)
+    rows = np.where((panel < 150).sum(axis=1) >= 5)[0]
+    lines = []
+    for r in rows:
+        if lines and r - lines[-1][1] <= 4:
+            lines[-1][1] = int(r)
+        else:
+            lines.append([int(r), int(r)])
+    out = []
+    for a, b in lines:
+        if not 14 <= b - a <= 40 or a < 14 or b > (LIST_Y1 - LIST_Y0) - 12:
+            continue
+        crop = img[LIST_Y0 + a - 7:LIST_Y0 + b + 8, LIST_X0:LIST_X1]
+        g = crop.max(axis=2)
+        mark, mx = find_mark_gray(g, 18, 38)
+        m = (g < max(60.0, float(np.percentile(g, 80)) * 0.6)).astype(np.uint8)
+        if mx:
+            m[:, max(0, mx - 6):] = 0
+        txt = pytesseract.image_to_string(255 - cv2.resize(m * 255, None, fx=2, fy=2,
+                                                           interpolation=cv2.INTER_CUBIC), config="--psm 7")
+        name, omark = parse_name(txt)
+        if len(name) >= 3:
+            out.append((name, mark or ("×" if omark == "×" else ""), LIST_Y0 + a))
+    return out
 
 
 def circle_kind(img, y0):
@@ -618,7 +654,7 @@ def pair_evolutions(bases, candidates, threshold=0.12):
     return out
 
 
-def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
+def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True, extra_acquired=None):
     acquired, buyable, report, skipped = [], [], [], []
     id_table = load_id_table()
     exact_ids = id_table[0]
@@ -709,6 +745,13 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
                                        "not read from the screen"})
     # Evolved skills: the first obtained skill is the Uma's unique skill, which tells us which Uma
     # this is; her evolved skills come from her innate gold skills, i.e. the cards marked Evo.
+    # Skills read from the Complete Career > Skills tab count too, so a skill that the learn list happens
+    # not to show as 'Obtained' (or that was misread there) is still picked up. Matched by skill ID.
+    for nm in extra_acquired or []:
+        sid_x = resolve(nm, [], "")
+        if sid_x is not None and all(a["skillId"] != sid_x for a in acquired):
+            acquired.append({"skillId": sid_x, "name": nm, "currentLevel": 1, "source": "complete career skills tab"})
+            report.append({"name": nm, "status": "acquired", "notes": ["from the Complete Career Skills tab"]})
     uma = identify_uma(acquired)
     # A unique skill that belongs to a *different* Uma is an inherited one. The game gives those
     # IDs 9xxxxx (unique 110681 -> inherited 910681; checked against a real career dump).
