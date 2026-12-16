@@ -53,3 +53,7 @@ Things the video code does that are inferred (they matched that one dump, but ar
 - Current stats come from the Complete Career screen (the Details popup is only needed for caps, growth, stars, potential).
 - Skills that share a name (e.g. Firm Resolve) are told apart by their description text.
 - Junk after a valid skill name (e.g. a sparkle over an Obtained card) no longer makes the skill lose its ID.
+- Conditions: the first condition on the Details popup's Conditions tab is read and mapped to `chara_effect_id_array`.
+  Known IDs live in `condition_ids.json` (currently only `practice perfect ○` = 10, taken from a real dump). To add one,
+  put e.g. `"fast learner": <id>` in that file; the ID is the number in `chara_effect_id_array` of a dump that has it.
+

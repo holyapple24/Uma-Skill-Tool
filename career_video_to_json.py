@@ -210,6 +210,48 @@ STAT_COLS = [40, 260, 480, 700, 920]
 GROWTH_COLS = [70, 283, 495, 705, 920]
 
 
+# Condition (chara_effect) IDs. Only the ones confirmed against a real career dump are listed;
+# names seen in a video that are not here are reported instead of guessed.
+CONDITION_IDS = {"practice perfect ○": 10}
+try:        # add more without touching code: put  {"fast learner": <id>}  in condition_ids.json
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "condition_ids.json"), encoding="utf-8") as _f:
+        CONDITION_IDS.update({str(k).lower().strip(): int(v) for k, v in json.load(_f).items()
+                              if not str(k).startswith("_")})
+except (OSError, ValueError):
+    pass
+
+
+def read_condition(img):
+    """Name of the first orange condition banner under the popup's Conditions tab (None if none)."""
+    hsv = _hsv(img)
+    o = (hsv[..., 0] >= 8) & (hsv[..., 0] <= 20) & (hsv[..., 1] > 140) & (hsv[..., 2] > 190)
+    rows = np.where(o[1250:1800, 100:1080].mean(axis=1) > 0.6)[0] + 1250
+    if len(rows) < 40:
+        return None
+    a = int(rows[0]); b = a
+    for r_ in rows[1:]:
+        if r_ - b > 3:
+            break
+        b = int(r_)
+    band = img[a:b + 1, 100:1080]
+    if not 45 <= band.shape[0] <= 95:                       # header bar only, not the description block
+        return None
+    m = (band[..., 2] > 150).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    comps = sorted([tuple(int(v) for v in st[i][:4]) for i in range(1, n) if st[i][4] > 12], key=lambda c: c[0])
+    mark, cut = "", band.shape[1]            # most conditions (Fast Learner, ...) have no ○/◎ at all
+    if len(comps) > 3:
+        x, y, w, h = comps[-1]
+        gap = x - max(c[0] + c[2] for c in comps[:-1])
+        if 0.75 <= w / max(h, 1) <= 1.3 and h >= 20 and gap >= 8:
+            cut = x - 4
+            inner = m[y + int(h * .32):y + int(h * .68), x + int(w * .32):x + int(w * .68)]
+            mark = "◎" if inner.size and inner.mean() > 0.35 else "○"
+    t = _ocr(255 - cv2.resize(m[:, :cut] * 255, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC), "--psm 7")
+    t = re.sub(r"[^A-Za-z' ]", "", t).strip()
+    return f"{t} {mark}".strip() if len(t) >= 4 else None
+
+
 def read_popup(img):
     """One 'Umamusume Details' frame -> dict of everything readable (None where it isn't)."""
     r = {"stats": {}, "max": {}, "growth": {}}
@@ -236,6 +278,7 @@ def read_popup(img):
         s = hsv[:, cx - 14:cx + 14]
         stars += int(((s[..., 0] >= 15) & (s[..., 0] <= 32) & (s[..., 1] > 110) & (s[..., 2] > 180)).mean() > 0.25)
     r["stars"] = stars
+    r["condition"] = read_condition(img)
     return r
 
 
@@ -436,6 +479,21 @@ def build_career(found, progress=None, add_evolved=True):
         for name in STAT_NAMES:
             if popup["max"].get(name) is not None:
                 chara["max_" + name] = popup["max"][name]
+    seen = [r.get("condition") for r in reads] if found["popup"] else []
+    cond, _, _ = _vote([c.lower() if c else None for c in seen])
+    chara["chara_effect_id_array"] = []
+    if cond:
+        if cond in CONDITION_IDS:
+            chara["chara_effect_id_array"].append(CONDITION_IDS[cond])
+        else:
+            rep["warnings"].append(f"Condition '{cond}' is on the Details popup but its ID isn't known to the "
+                                   "tool yet, so chara_effect_id_array is empty. Send a dump with it to add it.")
+        rep["notes"].append("only the first condition shown on the Details popup is read")
+    # list fields the game always sends; a video can't show them, but importers want them to exist
+    for k in ("nickname_id_array", "disable_skill_id_array", "route_race_id_array", "guest_outing_info_array",
+              "skill_upgrade_info_array", "evaluation_info_array", "training_level_info_array",
+              "support_card_array"):
+        chara.setdefault(k, [])
     if cc and cc["fans"] is not None:
         chara["fans"] = cc["fans"]
     if popup and popup.get("stars"):
@@ -499,7 +557,7 @@ def build_career(found, progress=None, add_evolved=True):
     rep["not_collected"] = {
         "never_on_these_screens": [
             "turn, scenario_id, route_id, state (career progress)",
-            "support_card_array and succession_trained_chara_id_1/2 (deck and parents)",
+            "support_card_array and succession_trained_chara_id_1/2 (deck and parents); written as empty lists",
             "default_max_* (stat caps before bonuses), vital/max_vital, motivation",
             "race_history, win_saddle_id_array, training levels, nickname/effect arrays, skill_upgrade_info_array",
         ],
