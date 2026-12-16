@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-15-career-b"
-COMPATIBLE_SCRIPTS = {"2026-12-15-career-b"}      # career_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-16-career-c"
+COMPATIBLE_SCRIPTS = {"2026-12-16-career-c"}      # career_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -174,6 +174,10 @@ def render_results(career, rep):
             if nc["hint_levels_of_obtained_skills"]:
                 st.write("**Hint levels hidden because the skill is already obtained** (the card shows "
                          "'Obtained' instead of a hint badge): " + ", ".join(nc["hint_levels_of_obtained_skills"]))
+            fl = rep.get("filled_from_template")
+            if fl:
+                st.write("**Filled with placeholder values copied from filler_template.json (a previous dump), "
+                         "not read from this video** (the site needs a complete career turn): " + ", ".join(fl))
             st.write("**Inferred, not read from the screen:**\n\n"
                      + "\n".join(f"- {x}" for x in nc["inferred_not_read"]))
     if srep.get("ambiguous_ids"):
@@ -193,7 +197,7 @@ def render_results(career, rep):
                        "Tier": "gold" if b["rarity"] == 2 else "normal"}
                       for b in tree["buyable_skills"]], use_container_width=True, hide_index=True)
 
-    career_txt = json.dumps(career, indent=2, ensure_ascii=False)
+    career_txt = json.dumps(get_tool()[0].export_career(career), indent=2, ensure_ascii=False)
     rep_txt = json.dumps(rep, indent=2, ensure_ascii=False, default=str)
     tree_txt = json.dumps(tree, indent=2, ensure_ascii=False)
     st.caption("On iPhone, tap this, then choose Save to Files:")
@@ -206,6 +210,7 @@ def render_results(career, rep):
         z.writestr("career_data.json", career_txt)
         z.writestr("career_report.json", rep_txt)
         z.writestr("skill_tree.json", tree_txt)
+        z.writestr("career_extras.json", json.dumps(career["video_extras"], indent=2, ensure_ascii=False))
     st.download_button("Download all as a .zip (if the file won't save)", buf.getvalue(),
                        file_name="uma_career_files.zip", mime="application/zip")
     with st.expander("Or copy the JSON text"):

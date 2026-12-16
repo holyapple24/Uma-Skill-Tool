@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-15-career-b"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-16-career-c"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor

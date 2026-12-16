@@ -18,9 +18,9 @@ Screens it understands (it finds them by itself, in any order):
 Usage:  python career_video_to_json.py recording.mp4 [--out DIR]
 Needs:  ffmpeg, tesseract, and  pip install opencv-python-headless pytesseract numpy
 """
-SCRIPT_VERSION = "2026-12-15-career-b"
+SCRIPT_VERSION = "2026-12-16-career-c"
 
-import argparse, collections, hashlib, heapq, importlib.util, json, math, os, re, subprocess, sys
+import argparse, collections, copy, hashlib, heapq, importlib.util, json, math, os, re, subprocess, sys
 
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 import cv2, numpy as np, pytesseract
@@ -408,6 +408,47 @@ def base_uma_name(full):
     return re.sub(r"\s*\([^)]*\)\s*$", "", full or "").strip()
 
 
+FILLER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "filler_template.json")
+LIST_FIELDS = ("nickname_id_array", "disable_skill_id_array", "route_race_id_array", "guest_outing_info_array",
+               "skill_upgrade_info_array", "evaluation_info_array", "training_level_info_array",
+               "support_card_array", "chara_effect_id_array")
+
+
+def apply_filler(chara, extras):
+    """Make the output the same shape as a real umadump career turn. A video can't show the deck, parents,
+    race history and so on, but sites that import the file reject anything that isn't a complete turn, so
+    every field the video didn't provide is copied from filler_template.json (a real dump, by default).
+    Whatever the video did read always wins. Returns (career, names of chara_info fields that are filler)."""
+    try:
+        with open(FILLER_PATH, encoding="utf-8") as f:
+            tmpl = json.load(f)
+        base = tmpl["single_mode_load_common"]
+        tchara = base["chara_info"]
+    except (OSError, ValueError, KeyError):
+        for k in LIST_FIELDS:                       # no template shipped: at least keep the lists valid
+            chara.setdefault(k, [])
+        return {"single_mode_load_common": {"chara_info": chara}, "video_extras": extras}, []
+    filled = []
+    for k, v in tchara.items():
+        if k not in chara:
+            chara[k] = copy.deepcopy(v)
+            filled.append(k)
+    chara_ordered = {k: chara[k] for k in tchara if k in chara}
+    chara_ordered.update({k: v for k, v in chara.items() if k not in chara_ordered})
+    common = copy.deepcopy(base)
+    common["chara_info"] = chara_ordered
+    career = {"single_mode_load_common": common}
+    if "venus_data_set" in tmpl:
+        career["venus_data_set"] = copy.deepcopy(tmpl["venus_data_set"])
+    career["video_extras"] = extras                  # kept for the app; export_career() leaves it out of the file
+    return career, filled
+
+
+def export_career(career):
+    """The JSON that goes into the file: exactly the game's own keys, nothing added."""
+    return {k: v for k, v in career.items() if k != "video_extras"}
+
+
 def build_career(found, progress=None, add_evolved=True):
     S = skills_module()
     rep = {"screens_found": dict(found["counts"]), "warnings": [], "notes": []}
@@ -489,11 +530,6 @@ def build_career(found, progress=None, add_evolved=True):
             rep["warnings"].append(f"Condition '{cond}' is on the Details popup but its ID isn't known to the "
                                    "tool yet, so chara_effect_id_array is empty. Send a dump with it to add it.")
         rep["notes"].append("only the first condition shown on the Details popup is read")
-    # list fields the game always sends; a video can't show them, but importers want them to exist
-    for k in ("nickname_id_array", "disable_skill_id_array", "route_race_id_array", "guest_outing_info_array",
-              "skill_upgrade_info_array", "evaluation_info_array", "training_level_info_array",
-              "support_card_array"):
-        chara.setdefault(k, [])
     if cc and cc["fans"] is not None:
         chara["fans"] = cc["fans"]
     if popup and popup.get("stars"):
@@ -551,13 +587,17 @@ def build_career(found, progress=None, add_evolved=True):
         if a and b and a != b and not (a in b or b in a):
             rep["warnings"].append(f"The name on screen ({popup['name']}) doesn't match the Uma her unique "
                                    f"skill belongs to ({base_uma_name(uma['name'])}); card_id may be wrong.")
-    career = {"single_mode_load_common": {"chara_info": chara}, "video_extras": extras}
+    career, filled = apply_filler(chara, extras)
+    rep["filled_from_template"] = filled
+    if filled:
+        rep["notes"].append(f"{len(filled)} fields the video can't show were filled from filler_template.json "
+                            "(placeholders, not data from this run); see the 'filled' list in the report")
     rep["skills"] = srep
     hidden = [a["name"] for a in tree["acquired_skills"]]
     rep["not_collected"] = {
         "never_on_these_screens": [
             "turn, scenario_id, route_id, state (career progress)",
-            "support_card_array and succession_trained_chara_id_1/2 (deck and parents); written as empty lists",
+            "support_card_array and succession_trained_chara_id_1/2 (deck and parents)",
             "default_max_* (stat caps before bonuses), vital/max_vital, motivation",
             "race_history, win_saddle_id_array, training levels, nickname/effect arrays, skill_upgrade_info_array",
         ],
@@ -597,7 +637,9 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     career, rep = analyze_video(a.video, add_evolved=not a.no_evolved)
     with open(os.path.join(a.out, "career_data.json"), "w", encoding="utf-8") as f:
-        json.dump(career, f, indent=2, ensure_ascii=False)
+        json.dump(export_career(career), f, indent=2, ensure_ascii=False)
+    with open(os.path.join(a.out, "career_extras.json"), "w", encoding="utf-8") as f:
+        json.dump(career["video_extras"], f, indent=2, ensure_ascii=False)
     with open(os.path.join(a.out, "career_report.json"), "w", encoding="utf-8") as f:
         json.dump(rep, f, indent=2, ensure_ascii=False)
     ci = career["single_mode_load_common"]["chara_info"]

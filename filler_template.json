@@ -1,0 +1,2571 @@
+{
+  "single_mode_load_common": {
+    "chara_info": {
+      "single_mode_chara_id": 1805,
+      "card_id": 102602,
+      "chara_grade": 10,
+      "speed": 1501,
+      "stamina": 877,
+      "power": 979,
+      "wiz": 1296,
+      "guts": 774,
+      "vital": 68,
+      "max_speed": 1501,
+      "max_stamina": 1509,
+      "max_power": 1502,
+      "max_wiz": 1322,
+      "max_guts": 1300,
+      "default_max_speed": 1200,
+      "default_max_stamina": 1200,
+      "default_max_power": 1200,
+      "default_max_wiz": 1200,
+      "default_max_guts": 1200,
+      "max_vital": 104,
+      "motivation": 5,
+      "fans": 410672,
+      "rarity": 4,
+      "race_program_id": 0,
+      "reserve_race_program_id": 0,
+      "race_running_style": 1,
+      "is_short_race": 0,
+      "proper_ground_turf": 7,
+      "proper_ground_dirt": 1,
+      "proper_running_style_nige": 7,
+      "proper_running_style_senko": 3,
+      "proper_running_style_sashi": 1,
+      "proper_running_style_oikomi": 1,
+      "proper_distance_short": 5,
+      "proper_distance_mile": 6,
+      "proper_distance_middle": 7,
+      "proper_distance_long": 6,
+      "talent_level": 5,
+      "skill_array": [
+        {
+          "skill_id": 110261,
+          "level": 5
+        },
+        {
+          "skill_id": 200542,
+          "level": 1
+        },
+        {
+          "skill_id": 201611,
+          "level": 1
+        },
+        {
+          "skill_id": 202532,
+          "level": 1
+        },
+        {
+          "skill_id": 910681,
+          "level": 1
+        }
+      ],
+      "disable_skill_id_array": [],
+      "skill_tips_array": [
+        {
+          "group_id": 20002,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20004,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20007,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20013,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20014,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20015,
+          "rarity": 2,
+          "level": 1
+        },
+        {
+          "group_id": 20019,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20022,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20026,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20029,
+          "rarity": 1,
+          "level": 4
+        },
+        {
+          "group_id": 20036,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20037,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20043,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20045,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20051,
+          "rarity": 2,
+          "level": 1
+        },
+        {
+          "group_id": 20053,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20054,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20054,
+          "rarity": 2,
+          "level": 3
+        },
+        {
+          "group_id": 20055,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20058,
+          "rarity": 1,
+          "level": 4
+        },
+        {
+          "group_id": 20068,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20072,
+          "rarity": 2,
+          "level": 3
+        },
+        {
+          "group_id": 20073,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20074,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20095,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20099,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20103,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20104,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20124,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20126,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20127,
+          "rarity": 2,
+          "level": 1
+        },
+        {
+          "group_id": 20128,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20135,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20152,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20157,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20159,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20160,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20161,
+          "rarity": 1,
+          "level": 4
+        },
+        {
+          "group_id": 20165,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20166,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20167,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20170,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20201,
+          "rarity": 1,
+          "level": 4
+        },
+        {
+          "group_id": 20222,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 20232,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20246,
+          "rarity": 1,
+          "level": 2
+        },
+        {
+          "group_id": 20253,
+          "rarity": 1,
+          "level": 5
+        },
+        {
+          "group_id": 20253,
+          "rarity": 2,
+          "level": 1
+        },
+        {
+          "group_id": 20255,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 20255,
+          "rarity": 2,
+          "level": 3
+        },
+        {
+          "group_id": 21001,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 21007,
+          "rarity": 1,
+          "level": 3
+        },
+        {
+          "group_id": 21026,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 21026,
+          "rarity": 2,
+          "level": 3
+        },
+        {
+          "group_id": 90020,
+          "rarity": 1,
+          "level": 1
+        },
+        {
+          "group_id": 91068,
+          "rarity": 1,
+          "level": 4
+        }
+      ],
+      "support_card_array": [
+        {
+          "position": 1,
+          "support_card_id": 30134,
+          "limit_break_count": 4,
+          "exp": 118185,
+          "owner_viewer_id": 0
+        },
+        {
+          "position": 2,
+          "support_card_id": 30026,
+          "limit_break_count": 4,
+          "exp": 118185,
+          "owner_viewer_id": 0
+        },
+        {
+          "position": 3,
+          "support_card_id": 30107,
+          "limit_break_count": 4,
+          "exp": 118185,
+          "owner_viewer_id": 0
+        },
+        {
+          "position": 4,
+          "support_card_id": 30010,
+          "limit_break_count": 4,
+          "exp": 118185,
+          "owner_viewer_id": 0
+        },
+        {
+          "position": 5,
+          "support_card_id": 30137,
+          "limit_break_count": 2,
+          "exp": 56935,
+          "owner_viewer_id": 0
+        },
+        {
+          "position": 6,
+          "support_card_id": 30120,
+          "limit_break_count": 4,
+          "exp": 118185,
+          "owner_viewer_id": 0
+        }
+      ],
+      "succession_trained_chara_id_1": 4190,
+      "succession_trained_chara_id_2": 4585,
+      "turn": 78,
+      "skill_point": 2798,
+      "short_cut_state": 1,
+      "state": 3,
+      "playing_state": 5,
+      "scenario_id": 5,
+      "route_id": 27,
+      "start_time": "2026-12-15 01:41:04",
+      "evaluation_info_array": [
+        {
+          "target_id": 1,
+          "training_partner_id": 1,
+          "evaluation": 100,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 2,
+          "training_partner_id": 2,
+          "evaluation": 100,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 3,
+          "training_partner_id": 3,
+          "evaluation": 100,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 4,
+          "training_partner_id": 4,
+          "evaluation": 100,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 5,
+          "training_partner_id": 5,
+          "evaluation": 100,
+          "is_outing": 1,
+          "story_step": 2,
+          "is_appear": 1,
+          "group_outing_info_array": [
+            {
+              "chara_id": 9040,
+              "is_outing": 1,
+              "story_step": 1
+            },
+            {
+              "chara_id": 9041,
+              "is_outing": 1,
+              "story_step": 1
+            },
+            {
+              "chara_id": 9042,
+              "is_outing": 1,
+              "story_step": 1
+            }
+          ]
+        },
+        {
+          "target_id": 6,
+          "training_partner_id": 6,
+          "evaluation": 100,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 101,
+          "training_partner_id": 101,
+          "evaluation": 0,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 0,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 102,
+          "training_partner_id": 102,
+          "evaluation": 100,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 103,
+          "training_partner_id": 103,
+          "evaluation": 75,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 1,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 104,
+          "training_partner_id": 104,
+          "evaluation": 0,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 0,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 106,
+          "training_partner_id": 106,
+          "evaluation": 0,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 0,
+          "group_outing_info_array": []
+        },
+        {
+          "target_id": 108,
+          "training_partner_id": 108,
+          "evaluation": 0,
+          "is_outing": 0,
+          "story_step": 0,
+          "is_appear": 0,
+          "group_outing_info_array": []
+        }
+      ],
+      "training_level_info_array": [
+        {
+          "command_id": 101,
+          "level": 5
+        },
+        {
+          "command_id": 102,
+          "level": 5
+        },
+        {
+          "command_id": 103,
+          "level": 4
+        },
+        {
+          "command_id": 105,
+          "level": 4
+        },
+        {
+          "command_id": 106,
+          "level": 5
+        },
+        {
+          "command_id": 601,
+          "level": 5
+        },
+        {
+          "command_id": 602,
+          "level": 5
+        },
+        {
+          "command_id": 603,
+          "level": 5
+        },
+        {
+          "command_id": 604,
+          "level": 5
+        },
+        {
+          "command_id": 605,
+          "level": 5
+        }
+      ],
+      "nickname_id_array": [
+        2,
+        7,
+        8,
+        10,
+        13,
+        16,
+        21,
+        24,
+        26,
+        31,
+        34,
+        39,
+        40,
+        42,
+        49,
+        52,
+        54,
+        59,
+        92,
+        103,
+        110,
+        115,
+        120,
+        121,
+        122,
+        128,
+        129,
+        130,
+        131,
+        134,
+        140,
+        145,
+        269,
+        270,
+        271,
+        272,
+        273,
+        274,
+        275
+      ],
+      "chara_effect_id_array": [
+        10
+      ],
+      "route_race_id_array": [
+        309,
+        310,
+        311,
+        312,
+        313,
+        314,
+        315,
+        316,
+        317,
+        990000
+      ],
+      "guest_outing_info_array": [],
+      "skill_upgrade_info_array": [
+        {
+          "condition_id": 10260201,
+          "total_count": 800,
+          "current_count": 800
+        },
+        {
+          "condition_id": 10260202,
+          "total_count": 800,
+          "current_count": 800
+        },
+        {
+          "condition_id": 10260203,
+          "total_count": 2,
+          "current_count": 1
+        },
+        {
+          "condition_id": 10260204,
+          "total_count": 1,
+          "current_count": 1
+        },
+        {
+          "condition_id": 10260205,
+          "total_count": 150000,
+          "current_count": 150000
+        },
+        {
+          "condition_id": 10260206,
+          "total_count": 600,
+          "current_count": 600
+        }
+      ]
+    },
+    "race_condition_array": [
+      {
+        "program_id": 2863,
+        "weather": 3,
+        "ground_condition": 3
+      }
+    ],
+    "race_random_program_array": [
+      {
+        "turn": 45,
+        "program_id": 1116
+      },
+      {
+        "turn": 45,
+        "program_id": 1117
+      },
+      {
+        "turn": 45,
+        "program_id": 1118
+      },
+      {
+        "turn": 69,
+        "program_id": 1110
+      },
+      {
+        "turn": 69,
+        "program_id": 1111
+      },
+      {
+        "turn": 69,
+        "program_id": 1112
+      }
+    ],
+    "home_info": {
+      "command_info_array": [
+        {
+          "command_type": 1,
+          "command_id": 101,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [
+            {
+              "target_type": 1,
+              "value": 0
+            },
+            {
+              "target_type": 3,
+              "value": 6
+            },
+            {
+              "target_type": 30,
+              "value": 6
+            },
+            {
+              "target_type": 10,
+              "value": -25
+            }
+          ],
+          "failure_rate": 0,
+          "level": 5
+        },
+        {
+          "command_type": 1,
+          "command_id": 105,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [
+            {
+              "target_type": 2,
+              "value": 14
+            },
+            {
+              "target_type": 4,
+              "value": 8
+            },
+            {
+              "target_type": 30,
+              "value": 6
+            },
+            {
+              "target_type": 10,
+              "value": -24
+            }
+          ],
+          "failure_rate": 0,
+          "level": 4
+        },
+        {
+          "command_type": 1,
+          "command_id": 102,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [
+            {
+              "target_type": 2,
+              "value": 7
+            },
+            {
+              "target_type": 3,
+              "value": 17
+            },
+            {
+              "target_type": 30,
+              "value": 6
+            },
+            {
+              "target_type": 10,
+              "value": -26
+            }
+          ],
+          "failure_rate": 0,
+          "level": 5
+        },
+        {
+          "command_type": 1,
+          "command_id": 103,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [
+            {
+              "target_type": 1,
+              "value": 0
+            },
+            {
+              "target_type": 3,
+              "value": 3
+            },
+            {
+              "target_type": 4,
+              "value": 14
+            },
+            {
+              "target_type": 30,
+              "value": 6
+            },
+            {
+              "target_type": 10,
+              "value": -24
+            }
+          ],
+          "failure_rate": 0,
+          "level": 4
+        },
+        {
+          "command_type": 1,
+          "command_id": 106,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [
+            {
+              "target_type": 1,
+              "value": 0
+            },
+            {
+              "target_type": 5,
+              "value": 7
+            },
+            {
+              "target_type": 30,
+              "value": 6
+            },
+            {
+              "target_type": 10,
+              "value": 5
+            }
+          ],
+          "failure_rate": 0,
+          "level": 5
+        },
+        {
+          "command_type": 3,
+          "command_id": 301,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [],
+          "failure_rate": 0,
+          "level": 0
+        },
+        {
+          "command_type": 3,
+          "command_id": 390,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [],
+          "failure_rate": 0,
+          "level": 0
+        },
+        {
+          "command_type": 4,
+          "command_id": 401,
+          "is_enable": 1,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [],
+          "failure_rate": 0,
+          "level": 0
+        },
+        {
+          "command_type": 7,
+          "command_id": 701,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [],
+          "failure_rate": 0,
+          "level": 0
+        },
+        {
+          "command_type": 8,
+          "command_id": 801,
+          "is_enable": 0,
+          "training_partner_array": [],
+          "tips_event_partner_array": [],
+          "params_inc_dec_info_array": [],
+          "failure_rate": 0,
+          "level": 0
+        }
+      ],
+      "race_entry_restriction": 0,
+      "disable_command_id_array": [],
+      "available_continue_num": 3,
+      "available_free_continue_num": 1,
+      "free_continue_num": 1,
+      "free_continue_time": 1796955896,
+      "shortened_race_state": 4
+    },
+    "unchecked_event_array": [],
+    "race_history": [
+      {
+        "turn": 12,
+        "program_id": 1075,
+        "weather": 2,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 1,
+        "npc_count": 8
+      },
+      {
+        "turn": 23,
+        "program_id": 624,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 2,
+        "frame_order": 1,
+        "npc_count": 17
+      },
+      {
+        "turn": 24,
+        "program_id": 625,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 10,
+        "npc_count": 17
+      },
+      {
+        "turn": 30,
+        "program_id": 171,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 2,
+        "npc_count": 13
+      },
+      {
+        "turn": 31,
+        "program_id": 163,
+        "weather": 2,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 5,
+        "npc_count": 17
+      },
+      {
+        "turn": 34,
+        "program_id": 166,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 8,
+        "npc_count": 17
+      },
+      {
+        "turn": 36,
+        "program_id": 74,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 7,
+        "npc_count": 17
+      },
+      {
+        "turn": 44,
+        "program_id": 168,
+        "weather": 2,
+        "ground_condition": 2,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 15,
+        "npc_count": 17
+      },
+      {
+        "turn": 46,
+        "program_id": 79,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 9,
+        "npc_count": 17
+      },
+      {
+        "turn": 48,
+        "program_id": 2724,
+        "weather": 1,
+        "ground_condition": 2,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 7,
+        "npc_count": 17
+      },
+      {
+        "turn": 55,
+        "program_id": 14,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 1,
+        "npc_count": 17
+      },
+      {
+        "turn": 56,
+        "program_id": 4,
+        "weather": 2,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 2,
+        "frame_order": 5,
+        "npc_count": 17
+      },
+      {
+        "turn": 59,
+        "program_id": 73,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 18,
+        "npc_count": 17
+      },
+      {
+        "turn": 70,
+        "program_id": 79,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 8,
+        "npc_count": 17
+      },
+      {
+        "turn": 72,
+        "program_id": 81,
+        "weather": 2,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 5,
+        "npc_count": 15
+      },
+      {
+        "turn": 72,
+        "program_id": 2825,
+        "weather": 1,
+        "ground_condition": 1,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 3,
+        "npc_count": 17
+      },
+      {
+        "turn": 78,
+        "program_id": 2863,
+        "weather": 3,
+        "ground_condition": 3,
+        "running_style": 1,
+        "result_rank": 1,
+        "frame_order": 10,
+        "npc_count": 17
+      }
+    ],
+    "win_saddle_id_array": [
+      1,
+      6,
+      10,
+      11,
+      12,
+      14,
+      16,
+      18,
+      21,
+      34,
+      49,
+      51
+    ],
+    "effected_factor_array": [
+      {
+        "position": 10,
+        "factor_info_array": [
+          {
+            "factor_id": 503,
+            "level": 0
+          },
+          {
+            "factor_id": 1001802,
+            "level": 0
+          },
+          {
+            "factor_id": 2100702,
+            "level": 0
+          },
+          {
+            "factor_id": 503,
+            "level": 0
+          },
+          {
+            "factor_id": 1000302,
+            "level": 0
+          }
+        ]
+      },
+      {
+        "position": 11,
+        "factor_info_array": [
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 1003102,
+            "level": 0
+          },
+          {
+            "factor_id": 2102102,
+            "level": 0
+          },
+          {
+            "factor_id": 3000202,
+            "level": 0
+          }
+        ]
+      },
+      {
+        "position": 12,
+        "factor_info_array": [
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 2020102,
+            "level": 0
+          }
+        ]
+      },
+      {
+        "position": 20,
+        "factor_info_array": [
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 10680202,
+            "level": 0
+          },
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 1002302,
+            "level": 0
+          },
+          {
+            "factor_id": 1002603,
+            "level": 0
+          }
+        ]
+      },
+      {
+        "position": 21,
+        "factor_info_array": [
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 2016702,
+            "level": 0
+          },
+          {
+            "factor_id": 2023201,
+            "level": 0
+          },
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 2000703,
+            "level": 0
+          },
+          {
+            "factor_id": 2004502,
+            "level": 0
+          }
+        ]
+      },
+      {
+        "position": 22,
+        "factor_info_array": [
+          {
+            "factor_id": 203,
+            "level": 0
+          },
+          {
+            "factor_id": 1000802,
+            "level": 0
+          },
+          {
+            "factor_id": 2001401,
+            "level": 0
+          },
+          {
+            "factor_id": 2012602,
+            "level": 0
+          },
+          {
+            "factor_id": 2016102,
+            "level": 0
+          },
+          {
+            "factor_id": 203,
+            "level": 0
+          }
+        ]
+      }
+    ],
+    "race_start_info": null,
+    "race_scenario": null,
+    "race_reward_info": null,
+    "add_trophy_info": null,
+    "trophy_reward_info": null,
+    "prev_chara_grade": null,
+    "race_add_reward_info": [],
+    "reserved_race_array": [
+      {
+        "deck_num": 0,
+        "deck_name": "",
+        "race_array": []
+      },
+      {
+        "deck_num": 1,
+        "deck_name": "G1s",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 624
+          },
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 75
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 80
+          },
+          {
+            "year": 2,
+            "program_id": 163
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 166
+          },
+          {
+            "year": 2,
+            "program_id": 168
+          },
+          {
+            "year": 2,
+            "program_id": 1023
+          },
+          {
+            "year": 2,
+            "program_id": 1027
+          },
+          {
+            "year": 3,
+            "program_id": 1
+          },
+          {
+            "year": 3,
+            "program_id": 3
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 81
+          },
+          {
+            "year": 3,
+            "program_id": 1022
+          },
+          {
+            "year": 3,
+            "program_id": 1026
+          },
+          {
+            "year": 3,
+            "program_id": 1083
+          },
+          {
+            "year": 3,
+            "program_id": 1084
+          },
+          {
+            "year": 3,
+            "program_id": 1106
+          },
+          {
+            "year": 3,
+            "program_id": 1108
+          },
+          {
+            "year": 3,
+            "program_id": 1109
+          }
+        ]
+      },
+      {
+        "deck_num": 2,
+        "deck_name": "G1s V2",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 624
+          },
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 163
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 166
+          },
+          {
+            "year": 2,
+            "program_id": 168
+          },
+          {
+            "year": 2,
+            "program_id": 1027
+          },
+          {
+            "year": 3,
+            "program_id": 1
+          },
+          {
+            "year": 3,
+            "program_id": 3
+          },
+          {
+            "year": 3,
+            "program_id": 4
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 76
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 81
+          },
+          {
+            "year": 3,
+            "program_id": 1022
+          },
+          {
+            "year": 3,
+            "program_id": 1026
+          },
+          {
+            "year": 3,
+            "program_id": 1106
+          }
+        ]
+      },
+      {
+        "deck_num": 3,
+        "deck_name": "Max",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 623
+          },
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 1,
+            "program_id": 627
+          },
+          {
+            "year": 1,
+            "program_id": 629
+          },
+          {
+            "year": 1,
+            "program_id": 630
+          },
+          {
+            "year": 1,
+            "program_id": 632
+          },
+          {
+            "year": 1,
+            "program_id": 633
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 82
+          },
+          {
+            "year": 2,
+            "program_id": 85
+          },
+          {
+            "year": 2,
+            "program_id": 104
+          },
+          {
+            "year": 2,
+            "program_id": 163
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 166
+          },
+          {
+            "year": 2,
+            "program_id": 168
+          },
+          {
+            "year": 2,
+            "program_id": 169
+          },
+          {
+            "year": 2,
+            "program_id": 171
+          },
+          {
+            "year": 2,
+            "program_id": 178
+          },
+          {
+            "year": 2,
+            "program_id": 181
+          },
+          {
+            "year": 2,
+            "program_id": 1023
+          },
+          {
+            "year": 2,
+            "program_id": 1027
+          },
+          {
+            "year": 2,
+            "program_id": 1109
+          },
+          {
+            "year": 3,
+            "program_id": 1
+          },
+          {
+            "year": 3,
+            "program_id": 3
+          },
+          {
+            "year": 3,
+            "program_id": 4
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 8
+          },
+          {
+            "year": 3,
+            "program_id": 14
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 75
+          },
+          {
+            "year": 3,
+            "program_id": 76
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 80
+          },
+          {
+            "year": 3,
+            "program_id": 81
+          },
+          {
+            "year": 3,
+            "program_id": 82
+          },
+          {
+            "year": 3,
+            "program_id": 99
+          },
+          {
+            "year": 3,
+            "program_id": 109
+          },
+          {
+            "year": 3,
+            "program_id": 1022
+          },
+          {
+            "year": 3,
+            "program_id": 1026
+          },
+          {
+            "year": 3,
+            "program_id": 1106
+          }
+        ]
+      },
+      {
+        "deck_num": 4,
+        "deck_name": "Max－Sm",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 624
+          },
+          {
+            "year": 1,
+            "program_id": 626
+          },
+          {
+            "year": 1,
+            "program_id": 628
+          },
+          {
+            "year": 1,
+            "program_id": 629
+          },
+          {
+            "year": 1,
+            "program_id": 631
+          },
+          {
+            "year": 1,
+            "program_id": 632
+          },
+          {
+            "year": 1,
+            "program_id": 633
+          },
+          {
+            "year": 1,
+            "program_id": 1107
+          },
+          {
+            "year": 2,
+            "program_id": 73
+          },
+          {
+            "year": 2,
+            "program_id": 75
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 80
+          },
+          {
+            "year": 2,
+            "program_id": 83
+          },
+          {
+            "year": 2,
+            "program_id": 96
+          },
+          {
+            "year": 2,
+            "program_id": 102
+          },
+          {
+            "year": 2,
+            "program_id": 105
+          },
+          {
+            "year": 2,
+            "program_id": 162
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 165
+          },
+          {
+            "year": 2,
+            "program_id": 170
+          },
+          {
+            "year": 2,
+            "program_id": 171
+          },
+          {
+            "year": 2,
+            "program_id": 178
+          },
+          {
+            "year": 2,
+            "program_id": 181
+          },
+          {
+            "year": 2,
+            "program_id": 1024
+          },
+          {
+            "year": 2,
+            "program_id": 1109
+          },
+          {
+            "year": 3,
+            "program_id": 1
+          },
+          {
+            "year": 3,
+            "program_id": 2
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 7
+          },
+          {
+            "year": 3,
+            "program_id": 15
+          },
+          {
+            "year": 3,
+            "program_id": 23
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 75
+          },
+          {
+            "year": 3,
+            "program_id": 78
+          },
+          {
+            "year": 3,
+            "program_id": 80
+          },
+          {
+            "year": 3,
+            "program_id": 83
+          },
+          {
+            "year": 3,
+            "program_id": 96
+          },
+          {
+            "year": 3,
+            "program_id": 102
+          },
+          {
+            "year": 3,
+            "program_id": 105
+          },
+          {
+            "year": 3,
+            "program_id": 1025
+          },
+          {
+            "year": 3,
+            "program_id": 1109
+          }
+        ]
+      },
+      {
+        "deck_num": 5,
+        "deck_name": "G1 SS",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 623
+          },
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 163
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 166
+          },
+          {
+            "year": 2,
+            "program_id": 168
+          },
+          {
+            "year": 2,
+            "program_id": 1027
+          },
+          {
+            "year": 3,
+            "program_id": 3
+          },
+          {
+            "year": 3,
+            "program_id": 4
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 76
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 81
+          },
+          {
+            "year": 3,
+            "program_id": 1022
+          },
+          {
+            "year": 3,
+            "program_id": 1026
+          },
+          {
+            "year": 3,
+            "program_id": 1106
+          }
+        ]
+      },
+      {
+        "deck_num": 6,
+        "deck_name": "mML Parent",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 623
+          },
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 1,
+            "program_id": 627
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 81
+          },
+          {
+            "year": 2,
+            "program_id": 82
+          },
+          {
+            "year": 2,
+            "program_id": 85
+          },
+          {
+            "year": 2,
+            "program_id": 163
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 166
+          },
+          {
+            "year": 2,
+            "program_id": 168
+          },
+          {
+            "year": 2,
+            "program_id": 169
+          },
+          {
+            "year": 2,
+            "program_id": 171
+          },
+          {
+            "year": 2,
+            "program_id": 176
+          },
+          {
+            "year": 2,
+            "program_id": 1023
+          },
+          {
+            "year": 3,
+            "program_id": 3
+          },
+          {
+            "year": 3,
+            "program_id": 4
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 8
+          },
+          {
+            "year": 3,
+            "program_id": 11
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 74
+          },
+          {
+            "year": 3,
+            "program_id": 76
+          },
+          {
+            "year": 3,
+            "program_id": 77
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 81
+          },
+          {
+            "year": 3,
+            "program_id": 82
+          },
+          {
+            "year": 3,
+            "program_id": 85
+          }
+        ]
+      },
+      {
+        "deck_num": 7,
+        "deck_name": "NishinoMed",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 623
+          },
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 1,
+            "program_id": 627
+          },
+          {
+            "year": 1,
+            "program_id": 628
+          },
+          {
+            "year": 1,
+            "program_id": 629
+          },
+          {
+            "year": 1,
+            "program_id": 630
+          },
+          {
+            "year": 1,
+            "program_id": 632
+          },
+          {
+            "year": 1,
+            "program_id": 633
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 75
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 82
+          },
+          {
+            "year": 2,
+            "program_id": 162
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 165
+          },
+          {
+            "year": 2,
+            "program_id": 167
+          },
+          {
+            "year": 2,
+            "program_id": 170
+          },
+          {
+            "year": 2,
+            "program_id": 171
+          },
+          {
+            "year": 2,
+            "program_id": 178
+          },
+          {
+            "year": 2,
+            "program_id": 181
+          },
+          {
+            "year": 2,
+            "program_id": 1023
+          },
+          {
+            "year": 2,
+            "program_id": 1027
+          },
+          {
+            "year": 2,
+            "program_id": 1109
+          },
+          {
+            "year": 3,
+            "program_id": 1
+          },
+          {
+            "year": 3,
+            "program_id": 2
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 8
+          },
+          {
+            "year": 3,
+            "program_id": 14
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 74
+          },
+          {
+            "year": 3,
+            "program_id": 75
+          },
+          {
+            "year": 3,
+            "program_id": 76
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 80
+          },
+          {
+            "year": 3,
+            "program_id": 82
+          },
+          {
+            "year": 3,
+            "program_id": 83
+          },
+          {
+            "year": 3,
+            "program_id": 97
+          },
+          {
+            "year": 3,
+            "program_id": 104
+          },
+          {
+            "year": 3,
+            "program_id": 1026
+          },
+          {
+            "year": 3,
+            "program_id": 1106
+          }
+        ]
+      },
+      {
+        "deck_num": 8,
+        "deck_name": "Nishino",
+        "race_array": [
+          {
+            "year": 1,
+            "program_id": 625
+          },
+          {
+            "year": 1,
+            "program_id": 627
+          },
+          {
+            "year": 1,
+            "program_id": 628
+          },
+          {
+            "year": 1,
+            "program_id": 629
+          },
+          {
+            "year": 1,
+            "program_id": 630
+          },
+          {
+            "year": 1,
+            "program_id": 632
+          },
+          {
+            "year": 1,
+            "program_id": 633
+          },
+          {
+            "year": 2,
+            "program_id": 73
+          },
+          {
+            "year": 2,
+            "program_id": 74
+          },
+          {
+            "year": 2,
+            "program_id": 75
+          },
+          {
+            "year": 2,
+            "program_id": 77
+          },
+          {
+            "year": 2,
+            "program_id": 78
+          },
+          {
+            "year": 2,
+            "program_id": 101
+          },
+          {
+            "year": 2,
+            "program_id": 107
+          },
+          {
+            "year": 2,
+            "program_id": 162
+          },
+          {
+            "year": 2,
+            "program_id": 164
+          },
+          {
+            "year": 2,
+            "program_id": 165
+          },
+          {
+            "year": 2,
+            "program_id": 167
+          },
+          {
+            "year": 2,
+            "program_id": 170
+          },
+          {
+            "year": 2,
+            "program_id": 171
+          },
+          {
+            "year": 2,
+            "program_id": 178
+          },
+          {
+            "year": 2,
+            "program_id": 181
+          },
+          {
+            "year": 2,
+            "program_id": 1027
+          },
+          {
+            "year": 2,
+            "program_id": 1109
+          },
+          {
+            "year": 3,
+            "program_id": 1
+          },
+          {
+            "year": 3,
+            "program_id": 2
+          },
+          {
+            "year": 3,
+            "program_id": 5
+          },
+          {
+            "year": 3,
+            "program_id": 14
+          },
+          {
+            "year": 3,
+            "program_id": 21
+          },
+          {
+            "year": 3,
+            "program_id": 23
+          },
+          {
+            "year": 3,
+            "program_id": 73
+          },
+          {
+            "year": 3,
+            "program_id": 74
+          },
+          {
+            "year": 3,
+            "program_id": 75
+          },
+          {
+            "year": 3,
+            "program_id": 76
+          },
+          {
+            "year": 3,
+            "program_id": 79
+          },
+          {
+            "year": 3,
+            "program_id": 80
+          },
+          {
+            "year": 3,
+            "program_id": 83
+          },
+          {
+            "year": 3,
+            "program_id": 97
+          },
+          {
+            "year": 3,
+            "program_id": 102
+          },
+          {
+            "year": 3,
+            "program_id": 107
+          },
+          {
+            "year": 3,
+            "program_id": 1025
+          }
+        ]
+      }
+    ],
+    "mission_list": [],
+    "story_event_mission_list": [],
+    "story_event_chara_bonus_list": [],
+    "start_dress_info": [],
+    "resume_factor_select": null
+  },
+  "venus_data_set": {
+    "command_info_array": [
+      {
+        "command_type": 1,
+        "command_id": 101,
+        "params_inc_dec_info_array": [
+          {
+            "target_type": 3,
+            "value": 2
+          },
+          {
+            "target_type": 30,
+            "value": 2
+          },
+          {
+            "target_type": 10,
+            "value": 6
+          }
+        ]
+      },
+      {
+        "command_type": 1,
+        "command_id": 105,
+        "params_inc_dec_info_array": [
+          {
+            "target_type": 2,
+            "value": 5
+          },
+          {
+            "target_type": 4,
+            "value": 3
+          },
+          {
+            "target_type": 30,
+            "value": 2
+          },
+          {
+            "target_type": 10,
+            "value": 6
+          }
+        ]
+      },
+      {
+        "command_type": 1,
+        "command_id": 102,
+        "params_inc_dec_info_array": [
+          {
+            "target_type": 2,
+            "value": 2
+          },
+          {
+            "target_type": 3,
+            "value": 6
+          },
+          {
+            "target_type": 30,
+            "value": 2
+          },
+          {
+            "target_type": 10,
+            "value": 6
+          }
+        ]
+      },
+      {
+        "command_type": 1,
+        "command_id": 103,
+        "params_inc_dec_info_array": [
+          {
+            "target_type": 3,
+            "value": 1
+          },
+          {
+            "target_type": 4,
+            "value": 5
+          },
+          {
+            "target_type": 30,
+            "value": 2
+          },
+          {
+            "target_type": 10,
+            "value": 6
+          }
+        ]
+      },
+      {
+        "command_type": 1,
+        "command_id": 106,
+        "params_inc_dec_info_array": [
+          {
+            "target_type": 5,
+            "value": 2
+          },
+          {
+            "target_type": 30,
+            "value": 2
+          }
+        ]
+      },
+      {
+        "command_type": 3,
+        "command_id": 301,
+        "params_inc_dec_info_array": []
+      },
+      {
+        "command_type": 3,
+        "command_id": 390,
+        "params_inc_dec_info_array": []
+      },
+      {
+        "command_type": 4,
+        "command_id": 401,
+        "params_inc_dec_info_array": []
+      },
+      {
+        "command_type": 7,
+        "command_id": 701,
+        "params_inc_dec_info_array": []
+      },
+      {
+        "command_type": 8,
+        "command_id": 801,
+        "params_inc_dec_info_array": []
+      }
+    ],
+    "race_start_info": [],
+    "race_scenario": "",
+    "evaluation_info_array": [
+      {
+        "target_id": 1,
+        "chara_id": 0,
+        "member_state": 0
+      },
+      {
+        "target_id": 2,
+        "chara_id": 0,
+        "member_state": 0
+      },
+      {
+        "target_id": 3,
+        "chara_id": 0,
+        "member_state": 0
+      },
+      {
+        "target_id": 4,
+        "chara_id": 0,
+        "member_state": 0
+      },
+      {
+        "target_id": 5,
+        "chara_id": 0,
+        "member_state": 0
+      },
+      {
+        "target_id": 6,
+        "chara_id": 0,
+        "member_state": 0
+      },
+      {
+        "target_id": 101,
+        "chara_id": 9001,
+        "member_state": 1
+      },
+      {
+        "target_id": 102,
+        "chara_id": 9002,
+        "member_state": 1
+      },
+      {
+        "target_id": 103,
+        "chara_id": 9003,
+        "member_state": 1
+      },
+      {
+        "target_id": 104,
+        "chara_id": 9004,
+        "member_state": 1
+      },
+      {
+        "target_id": 106,
+        "chara_id": 9006,
+        "member_state": 1
+      },
+      {
+        "target_id": 108,
+        "chara_id": 9008,
+        "member_state": 1
+      }
+    ],
+    "spirit_info_array": [],
+    "venus_spirit_active_effect_info_array": [],
+    "venus_chara_info_array": [
+      {
+        "chara_id": 9040,
+        "venus_level": 5
+      },
+      {
+        "chara_id": 9041,
+        "venus_level": 3
+      },
+      {
+        "chara_id": 9042,
+        "venus_level": 4
+      }
+    ],
+    "venus_chara_command_info_array": [],
+    "venus_race_condition": [],
+    "venus_race_history_array": [
+      {
+        "race_num": 4,
+        "turn": 24,
+        "result_rank": 1
+      },
+      {
+        "race_num": 11,
+        "turn": 48,
+        "result_rank": 1
+      },
+      {
+        "race_num": 17,
+        "turn": 72,
+        "result_rank": 1
+      }
+    ],
+    "race_reward_info": null,
+    "live_item_id": 0
+  }
+}
