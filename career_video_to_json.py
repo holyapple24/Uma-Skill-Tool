@@ -18,7 +18,7 @@ Screens it understands (it finds them by itself, in any order):
 Usage:  python career_video_to_json.py recording.mp4 [--out DIR]
 Needs:  ffmpeg, tesseract, and  pip install opencv-python-headless pytesseract numpy
 """
-SCRIPT_VERSION = "2026-12-15-career-a"
+SCRIPT_VERSION = "2026-12-15-career-b"
 
 import argparse, collections, hashlib, heapq, importlib.util, json, math, os, re, subprocess, sys
 
@@ -106,7 +106,7 @@ def classify(im):
         return "cc"
     tag = _hsv(im[850:900:2, 500:650:2]).reshape(-1, 3).mean(0)             # green 'Skill Points' tag
     confirm = _frac(_hsv(im[2100:2150:2, 380:800:2]), 30, 60, 120)          # undimmed Confirm button
-    if 74 <= tag[0] <= 83 and tag[1] > 95 and confirm > 0.8:
+    if 44 <= tag[0] <= 90 and tag[1] > 70 and tag[2] > 150 and confirm > 0.8:   # hue varies with the phone's colour handling
         return "learn"
     return "other"
 
@@ -217,6 +217,11 @@ def read_popup(img):
         r["stats"][name] = _int(_ocr(_otsu(img[776:826, x0 + 80:x0 + 218]), DIGITS), 1, 2500)
         mx = _ocr(_otsu(img[826:860, x0 + 85:x0 + 218]), "--psm 7 -c tessedit_char_whitelist=0123456789/")
         r["max"][name] = _int(mx.split("/")[-1] if "/" in mx else mx, 100, 2500)
+        # A stat at its cap shows a gold "MAX" badge instead of the number; the value is the cap.
+        hsv = _hsv(img[776:826, x0 + 80:x0 + 218])
+        gold = ((hsv[..., 0] >= 12) & (hsv[..., 0] <= 30) & (hsv[..., 1] > 70) & (hsv[..., 2] > 170)).mean()
+        if gold > 0.15:
+            r["stats"][name] = r["max"][name]
     for name, x0 in zip(STAT_NAMES, GROWTH_COLS):
         txt = _ocr(_dark_mask(img[1135:1200, x0:x0 + 210]), "--psm 7 -c tessedit_char_whitelist=0123456789+%")
         m = re.search(r"(\d{1,2})\s*%", txt)
@@ -270,10 +275,23 @@ def merge_popups(reads):
 
 
 # ------------------------------------------------------------------ the Complete Career screen
+CC_STAT_Y = {"speed": 915, "stamina": 977, "power": 1037, "guts": 1097, "wiz": 1157}   # row centres
+
+
+def read_cc_stats(img):
+    """The five stat numbers on the Complete Career (Attributes) screen. A stat at its cap shows the
+    number here too, so this screen alone gives every current stat (caps need the Details popup)."""
+    out = {}
+    for name, cy in CC_STAT_Y.items():
+        out[name] = _int(_ocr(_otsu(img[cy - 27:cy + 27, 915:1040]), DIGITS), 1, 2500)
+    return out
+
+
 def read_cc(img):
+    stats = read_cc_stats(img)
     fans = _int(_ocr(_otsu(img[648:695, 820:1000]), "--psm 7 -c tessedit_char_whitelist=0123456789,"), 0, 10 ** 10)
     apt, notes = read_aptitudes(img, APT_CC, half=26)
-    return {"fans": fans, "aptitudes": apt, "aptitude_notes": notes}
+    return {"fans": fans, "aptitudes": apt, "aptitude_notes": notes, "stats": stats}
 
 
 # ------------------------------------------------------------------ one pass over the video
@@ -328,6 +346,15 @@ def scan(video, progress=None):
 
 
 # ------------------------------------------------------------------ building the JSON
+def hint_skill_id(skill_id):
+    """A hint for another Uma's unique skill is an inherited-unique hint: its ID is 9xxxxx
+    (Angling and Scheming 100201 -> 900201, group 90020; matches a real career dump)."""
+    e = skills_module().load_skill_info().get(str(skill_id))
+    if e and e.get("u") and 100000 <= skill_id < 200000:
+        return 900000 + skill_id % 100000
+    return skill_id
+
+
 def group_id_of(skill_id):
     """A skill's hint group is its ID without the last digit (○/◎ tiers and the evolved gold
     version of a skill share it); the tier inside the group is the rarity (2 = gold, 1 = normal)."""
@@ -348,13 +375,15 @@ def build_career(found, progress=None, add_evolved=True):
         rep["notes"] += [f"popup: {n}" for n in pn]
         rep["popup_frames_read"] = len(reads)
     else:
-        rep["warnings"].append("No 'Umamusume Details' popup in the video, so exact stats, stat caps, "
-                               "growth rates and potential level are missing. Tap Details during the recording.")
+        rep["warnings"].append("No 'Umamusume Details' popup in the video, so stat caps, growth rates, "
+                               "stars and potential level are missing (the five current stats were still "
+                               "read from the Complete Career screen). Tap Details during the recording.")
     if found["cc"]:
         ccs = [read_cc(im) for im in found["cc"]]
         fans, _, _ = _vote([c["fans"] for c in ccs])
         apt = {k: _vote([c["aptitudes"].get(k) for c in ccs])[0] for k in APTITUDE_FIELDS}
-        cc = {"fans": fans, "aptitudes": apt}
+        cc = {"fans": fans, "aptitudes": apt,
+              "stats": {k: _vote([c["stats"].get(k) for c in ccs])[0] for k in STAT_NAMES}}
         if fans is None:
             rep["warnings"].append("Couldn't read the fan count from the Complete Career screen.")
     else:
@@ -394,10 +423,16 @@ def build_career(found, progress=None, add_evolved=True):
     uma = srep["uma"] if srep else None
     if uma and uma.get("card_id"):
         chara["card_id"] = uma["card_id"]
+    # current stats: the Complete Career screen is stable and sharp, so it is the main source; the
+    # Details popup fades in and is often shown briefly, so it is the fallback (and the only source of caps)
+    for name in STAT_NAMES:
+        a = cc["stats"].get(name) if cc else None
+        b = popup["stats"].get(name) if popup else None
+        if a is not None and b is not None and a != b:
+            rep["notes"].append(f"stat {name}: Complete Career screen says {a}, popup says {b}; used {a}")
+        if (a if a is not None else b) is not None:
+            chara[name] = a if a is not None else b
     if popup:
-        for name in STAT_NAMES:
-            if popup["stats"].get(name) is not None:
-                chara[name] = popup["stats"][name]
         for name in STAT_NAMES:
             if popup["max"].get(name) is not None:
                 chara["max_" + name] = popup["max"][name]
@@ -412,17 +447,27 @@ def build_career(found, progress=None, add_evolved=True):
             chara[field] = GRADE_VALUE[apt[k]]
     if sp is not None:
         chara["skill_point"] = sp
-    chara["skill_array"] = [{"skill_id": a["skillId"], "level": a["currentLevel"]}
-                            for a in tree["acquired_skills"] if a["skillId"] > 0]
+    own_unique = uma.get("unique_skill_id") if uma else None
+    chara["skill_array"] = []
+    for a in tree["acquired_skills"]:
+        if a["skillId"] <= 0:
+            continue
+        level = a["currentLevel"]
+        if own_unique and a["skillId"] == own_unique and chara.get("talent_level"):
+            level = chara["talent_level"]          # unique skill level follows Potential Lvl (seen: 5 and 5)
+        if own_unique and a["skillId"] == own_unique and not chara.get("talent_level"):
+            rep["notes"].append("unique skill level left at 1: it follows Potential Lvl, which needs the Details popup")
+        chara["skill_array"].append({"skill_id": a["skillId"], "level": level})
+    chara["skill_array"].sort(key=lambda a: a["skill_id"])
     tips, seen = [], set()
     for b in tree["buyable_skills"]:
         if b["skillId"] <= 0 or b.get("evolvedFrom") or not b["hintLevel"]:
             continue
-        key = (group_id_of(b["skillId"]), b["rarity"])
+        key = (group_id_of(hint_skill_id(b["skillId"])), b["rarity"])
         if key not in seen:
             seen.add(key)
             tips.append({"group_id": key[0], "rarity": key[1], "level": b["hintLevel"]})
-    chara["skill_tips_array"] = tips
+    chara["skill_tips_array"] = sorted(tips, key=lambda t: (t["group_id"], t["rarity"]))
 
     unknown = [a["name"] for a in tree["acquired_skills"] if a["skillId"] <= 0]
     if unknown:
@@ -450,6 +495,21 @@ def build_career(found, progress=None, add_evolved=True):
                                    f"skill belongs to ({base_uma_name(uma['name'])}); card_id may be wrong.")
     career = {"single_mode_load_common": {"chara_info": chara}, "video_extras": extras}
     rep["skills"] = srep
+    hidden = [a["name"] for a in tree["acquired_skills"]]
+    rep["not_collected"] = {
+        "never_on_these_screens": [
+            "turn, scenario_id, route_id, state (career progress)",
+            "support_card_array and succession_trained_chara_id_1/2 (deck and parents)",
+            "default_max_* (stat caps before bonuses), vital/max_vital, motivation",
+            "race_history, win_saddle_id_array, training levels, nickname/effect arrays, skill_upgrade_info_array",
+        ],
+        "hint_levels_of_obtained_skills": hidden,    # an Obtained card has no hint badge, so skill_tips_array lacks them
+        "inferred_not_read": [
+            "skill_array level of the Uma's own unique skill = Potential Lvl (matched one real dump)",
+            "inherited unique skills use ID 9xxxxx (unique 110681 -> 910681; matched one real dump)",
+            "rarity = stars on the card, talent_level = Potential Lvl, group_id = skill_id // 10",
+        ],
+    }
     return career, rep
 
 

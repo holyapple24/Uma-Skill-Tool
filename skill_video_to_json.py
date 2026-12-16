@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-15-career-a"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-15-career-b"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -152,40 +152,141 @@ def parse_name(raw):
     return raw.strip(), mark
 
 
-def circle_kind(img, y0):
-    """Tell ○ (hollow) from ◎ (has an inner ring/dot) by shape, not OCR.
-    OCR confuses them (often reads ○ as ©), so look at the last glyph's centre."""
-    c = img[y0 + 12:y0 + 66, 225:845]
-    m = (c.max(axis=2) < 140).astype(np.uint8)
+NAME_X0, NAME_X1 = 225, 845
+
+
+def _name_mask(img, y0):
+    """Dark-text mask of the name line. The threshold follows the card's own background (about
+    230 on a normal card, about 130 on a grey 'Obtained' card) so both read the same way."""
+    reg = img[y0 + 12:y0 + 66, NAME_X0:NAME_X1]
+    g = reg.max(axis=2)
+    bg = float(np.percentile(g, 80))
+    return (g < max(60.0, bg * 0.6)).astype(np.uint8)
+
+
+def find_mark(img, y0):
+    """Shape-based ○ / ◎ detection (OCR confuses them with all sorts of characters, especially
+    in a soft recording). The mark is the last glyph on the name line: a separate, roughly
+    square, letter-height component with a hollow centre (○) or a dot in it (◎).
+    Returns (mark or '', x where the mark starts or None)."""
+    reg = img[y0 + 12:y0 + 66, NAME_X0:NAME_X1].max(axis=2)
+    m = (reg < float(np.percentile(reg, 80)) * 0.76).astype(np.uint8)    # the ring is lighter than the text
     n, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
-    comps = sorted([st[i] for i in range(1, n) if st[i][4] > 15], key=lambda r: r[0])
-    if not comps:
-        return "○"
-    x, y, w, h, _ = comps[-1]
-    inner = m[y + int(h * 0.3):y + int(h * 0.7), x + int(w * 0.3):x + int(w * 0.7)]
-    return "◎" if inner.size and inner.mean() > 0.15 else "○"
+    comps = sorted([tuple(st[i][:4]) for i in range(1, n) if st[i][4] > 12], key=lambda r: r[0])
+    if len(comps) < 3:
+        return "", None
+    x, y, w, h = comps[-1]
+    prev_right = max(c[0] + c[2] for c in comps[:-1])
+    # frames are all normalised to 1180 px wide, so the ring is always about 30 px across
+    if not (22 <= h <= 38 and 22 <= w <= 38 and 0.78 <= w / h <= 1.28 and x - prev_right >= 8):
+        return "", None
+    cx0, cx1 = x + int(w * 0.32), x + int(w * 0.68)
+    cy0, cy1 = y + int(h * 0.32), y + int(h * 0.68)
+    inner = m[cy0:cy1, cx0:cx1]
+    ring = m[y:y + h, x:x + w]
+    if ring.size == 0 or ring.mean() < 0.12:
+        return "", None                                         # too sparse to be a ring
+    if inner.size and inner.mean() > 0.35:
+        return "◎", x
+    if inner.size and inner.mean() < 0.12:
+        return "○", x
+    return "", None
+
+
+def circle_kind(img, y0):
+    mk, _ = find_mark(img, y0)
+    return mk or "○"
+
+
+def _badge_mask(badge, thr, scale):
+    """Cream-coloured badge text on orange: the blue channel separates them far better than
+    min(R,G,B) does when the recording is soft (text is ~cream, background has almost no blue)."""
+    m = (badge[..., 2] > thr).astype(np.uint8) * 255
+    m = cv2.resize(m, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    m = cv2.GaussianBlur(m, (3, 3), 0)
+    return 255 - m
 
 
 def read_hint_pct(badge):
-    """Read '… N% OFF!' from the orange hint badge. Brightness differs between recordings,
-    so try a few white-text thresholds, strictest first, until one reads cleanly."""
-    for thr, scale in ((225, 2), (200, 3), (180, 3)):
-        m = (badge.min(axis=2) > thr).astype(np.uint8) * 255
-        m = cv2.resize(m, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        txt = pytesseract.image_to_string(255 - m, config="--psm 6")
-        mp = re.search(r"(\d{2})\s*[%°]", txt)
-        if mp and int(mp.group(1)) in HINT_PCT_TO_LVL:
-            return int(mp.group(1)), True
-        if re.search(r"max", txt, re.I):
-            return 40, True
-    return 0, False
+    """Read the hint discount from the orange badge ("Hint Lvl 3 / 30% OFF!"). Brightness and
+    sharpness differ between recordings, so several blue-channel thresholds are tried; the
+    percentage line and the 'Lvl N' line are read separately and must agree when both are read.
+    Returns (percent or 0, ok)."""
+    hsv = cv2.cvtColor(badge, cv2.COLOR_RGB2HSV)
+    orange = (hsv[..., 0] >= 6) & (hsv[..., 0] <= 18) & (hsv[..., 1] > 130) & (hsv[..., 2] > 190)
+    rows, cols = np.nonzero(orange)
+    if len(rows) > 400:                                   # trim to the badge, then split its two text lines
+        r0, r1 = int(np.percentile(rows, 1)), int(np.percentile(rows, 99))
+        c0, c1 = int(np.percentile(cols, 1)), int(np.percentile(cols, 99))
+        inset = max(2, (c1 - c0) // 14)
+        badge = badge[r0 + 2:r1, c0 + inset:c1 - inset]
+    h = badge.shape[0]
+    mid = int(h * 0.50)
+    votes = collections.Counter()
+    for thr in (150, 120, 100, 175, 135):
+        for scale in (4, 3):
+            top = _badge_mask(badge[:mid + 1], thr, scale)
+            bot = _badge_mask(badge[mid:], thr, scale)
+            pct = lvl = None
+            t2 = pytesseract.image_to_string(bot, config="--psm 7")
+            mp = re.search(r"(\d{2})\s*[%°8]", t2) or re.search(r"(\d{2})\s*\w?\s*O[FE]", t2)
+            if mp and int(mp.group(1)) in HINT_PCT_TO_LVL:
+                pct = int(mp.group(1))
+            t1 = pytesseract.image_to_string(top, config="--psm 7")
+            if re.search(r"m\s*a\s*x", t1, re.I):
+                lvl = 5
+            else:
+                ml = re.search(r"[Ll]\w{0,2}\s*([1-4])\s*$", t1.strip())
+                if ml:
+                    lvl = int(ml.group(1))
+            if pct is None and lvl is None:
+                t = pytesseract.image_to_string(_badge_mask(badge, thr, scale), config="--psm 6")
+                mp = re.search(r"(\d{2})\s*[%°]", t)
+                if mp and int(mp.group(1)) in HINT_PCT_TO_LVL:
+                    pct = int(mp.group(1))
+                if re.search(r"max", t, re.I):
+                    pct = 40
+            if lvl is not None and pct is None:
+                pct = {v: k for k, v in HINT_PCT_TO_LVL.items()}[lvl]
+                votes[pct] += 1                      # level line alone: weaker, one vote
+            elif pct is not None and lvl is not None and HINT_PCT_TO_LVL[pct] == lvl:
+                votes[pct] += 3                      # both lines agree: strong
+            elif pct is not None and lvl is None:
+                votes[pct] += 2
+            elif pct is not None and lvl is not None:
+                votes[pct] += 1                      # disagree: weak vote for the percentage
+            if votes and votes.most_common(1)[0][1] >= 3:
+                return votes.most_common(1)[0][0], True     # both lines agreed: done, no more passes
+        if votes and votes.most_common(1)[0][1] >= 5:
+            break
+    if not votes:
+        return 0, False
+    return votes.most_common(1)[0][0], True
+
+
+def ocr_name_line(img, y0, x1=NAME_X1):
+    m = _name_mask(img, y0)[:, :max(1, x1 - NAME_X0)] * 255
+    m = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return pytesseract.image_to_string(255 - m, config="--psm 7").strip()
+
+
+def ocr_desc(img, y0):
+    """The card's description text (used only to tell apart skills that share a name)."""
+    reg = img[y0 + 72:y0 + 215, NAME_X0:790].max(axis=2)
+    bg = float(np.percentile(reg, 80))
+    m = (reg < max(60.0, bg * 0.6)).astype(np.uint8) * 255
+    m = cv2.resize(m, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return " ".join(pytesseract.image_to_string(255 - m, config="--psm 6").split())
 
 
 def card_fields(img, y0, y1):
-    name_raw = ocr_dark_text(img[y0 + 12:y0 + 66, 225:845])
+    shape_mark, mark_x = find_mark(img, y0)
+    name_raw = ocr_name_line(img, y0, (NAME_X0 + mark_x - 6) if mark_x else NAME_X1)
     name, mark = parse_name(name_raw)
-    if mark in ("○", "◎"):
-        mark = circle_kind(img, y0)
+    if shape_mark:
+        mark = shape_mark
+    elif mark in ("○", "◎"):
+        mark = ""               # OCR saw a circle that isn't one
     cimg = img[y0 + 95:y0 + 175, 880:1040]
     costs = [v for v in (ocr_cost(cimg), ocr_cost_mask(cimg)) if v.isdigit() and len(v) >= 2]
 
@@ -217,8 +318,16 @@ def card_fields(img, y0, y1):
         if not evo:                       # conditions not met yet: card still shows the "Evo ⓘ" marker
             words = ocr_dark_text(img[y1 - 70:y1 - 6, 60:260]).lower().split()
             evo = bool(words) and difflib.SequenceMatcher(None, words[0], "evo").ratio() >= 0.6
+    desc = ""
+    try:
+        tab = id_table()
+        snapped = snap_name(name, tab)
+        if len(lookup_ids(f"{snapped} {mark}" if mark else snapped, tab)) > 1:
+            desc = ocr_desc(img, y0)           # several skills share this name: the text decides which
+    except Exception:
+        desc = ""
     return dict(name=name, mark=mark, purple=purple, red=red_icon, costs=costs, pct=pct, hint_ok=hint_ok,
-                obtained=bool(obtained), gold=bool(gold), evo=evo)
+                obtained=bool(obtained), gold=bool(gold), evo=evo, desc=desc)
 
 
 def read_skill_points(img):
@@ -350,6 +459,16 @@ def norm_key(name):
     return re.sub(r"[^a-z0-9]", "", base.lower()) + mark
 
 
+_TABLE = None
+
+
+def id_table():
+    global _TABLE
+    if _TABLE is None:
+        _TABLE = load_id_table()
+    return _TABLE
+
+
 def load_id_table():
     """Game skill IDs. skill_ids.json maps name -> ID (or a list of IDs when several
     skills share a name). Optional skill_ids_extra.json adds/overrides entries."""
@@ -374,13 +493,32 @@ def load_id_table():
 
 
 def snap_name(name, table):
-    """Replace an OCR'd base name with the closest known skill name (fixes 'Firra' -> 'Firm')."""
+    """Replace an OCR'd base name with the closest known skill name (fixes 'Firra' -> 'Firm',
+    'Moxte' -> 'Moxie'). A looser match is accepted only when it is clearly the single best one."""
     bases = table[2]
     k = re.sub(r"[^a-z0-9]", "", name.lower())
     if k in bases:
         return bases[k]
+    # A sparkle or icon over the card can add junk after a valid name ("Fast-Paced § [i [on"):
+    # if the leading words are a known skill and what follows has no real word, keep the leading words.
+    toks = name.split()
+    for cut in range(len(toks) - 1, 0, -1):
+        rest = " ".join(toks[cut:])
+        if re.search(r"[A-Za-z]{4,}", rest):
+            break
+        kk = re.sub(r"[^a-z0-9]", "", " ".join(toks[:cut]).lower())
+        if len(kk) >= 5 and kk in bases:
+            return bases[kk]
     best = difflib.get_close_matches(k, list(bases), n=1, cutoff=0.88)
-    return bases[best[0]] if best else name
+    if best:
+        return bases[best[0]]
+    two = difflib.get_close_matches(k, list(bases), n=2, cutoff=0.78)
+    if two and len(k) >= 5:
+        r0 = difflib.SequenceMatcher(None, k, two[0]).ratio()
+        r1 = difflib.SequenceMatcher(None, k, two[1]).ratio() if len(two) > 1 else 0.0
+        if r0 >= 0.78 and r0 - r1 >= 0.1:
+            return bases[two[0]]
+    return name
 
 
 def lookup_ids(name, table):
@@ -487,11 +625,17 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
     missing_ids, ambiguous_ids = [], []
     evo_names = set()
 
-    def resolve(full_name, notes):
+    def resolve(full_name, notes, desc=""):
         ids = lookup_ids(full_name, id_table)
         if not ids:
             missing_ids.append(full_name)
             return None
+        if len(ids) > 1 and desc:
+            info_ = load_skill_info()
+            scored = sorted(((_desc_score(desc, info_[str(i)]["d"]), i) for i in ids if str(i) in info_),
+                            reverse=True)
+            if scored and (len(scored) == 1 or scored[0][0] - scored[1][0] >= 0.08):
+                return scored[0][1]
         if len(ids) > 1:
             ambiguous_ids.append({"name": full_name, "chosen": ids[0], "candidates": ids})
             notes.append(f"several skills share this name (IDs {ids}); used {ids[0]}")
@@ -510,6 +654,7 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
         if red and not gold and not obtained:
             skipped.append(full_name)          # debuff (red icon) that isn't a gold skill
             continue
+        desc = max((x.get("desc", "") for x in o), key=len, default="")
         cost = vote([int(c) for x in o for c in x["costs"]])
         pct = vote([x["pct"] for x in o])
         notes = []
@@ -522,7 +667,7 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
         if len({x["pct"] for x in o}) > 1: notes.append("hint badge read differently")
         if any(not x["hint_ok"] for x in o): notes.append("hint badge text unclear")
         if obtained:
-            sid = resolve(full_name, notes)
+            sid = resolve(full_name, notes, desc)
             acquired.append({"skillId": sid if sid is not None else -(1000 + i),
                              "name": full_name, "currentLevel": 1})
             report.append({"name": full_name, "status": "acquired", "notes": notes})
@@ -535,7 +680,7 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
             base = min(cands, key=lambda b: abs(b - est)) if cands else rnd(est)
         else:
             base = cost
-        sid = resolve(full_name, notes)
+        sid = resolve(full_name, notes, desc)
         entry = {"skillId": sid if sid is not None else -(i + 1), "name": full_name,
                  "baseCost": base, "discountedCost": cost,
                  "hintLevel": HINT_PCT_TO_LVL.get(pct, 0),
@@ -565,6 +710,15 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True):
     # Evolved skills: the first obtained skill is the Uma's unique skill, which tells us which Uma
     # this is; her evolved skills come from her innate gold skills, i.e. the cards marked Evo.
     uma = identify_uma(acquired)
+    # A unique skill that belongs to a *different* Uma is an inherited one. The game gives those
+    # IDs 9xxxxx (unique 110681 -> inherited 910681; checked against a real career dump).
+    if uma:
+        info_ = load_skill_info()
+        for a in acquired:
+            e = info_.get(str(a["skillId"]))
+            if e and e.get("u") and e["u"] != uma["name"] and 100000 <= a["skillId"] < 200000:
+                a["skillId"] = 900000 + a["skillId"] % 100000
+                a["inherited_unique"] = True
     evolutions, unmatched = [], []
     if add_evolved and uma and evo_names:
         info = load_skill_info()

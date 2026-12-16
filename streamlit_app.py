@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-15-career-a"
-COMPATIBLE_SCRIPTS = {"2026-12-15-career-a"}      # career_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-15-career-b"
+COMPATIBLE_SCRIPTS = {"2026-12-15-career-b"}      # career_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -166,6 +166,16 @@ def render_results(career, rep):
                    + ", ".join(srep["evolution_unmatched"]))
     if srep.get("skipped_debuffs"):
         st.info("Skipped debuff skills: " + ", ".join(srep["skipped_debuffs"]) + ".")
+    nc = rep.get("not_collected")
+    if nc:
+        with st.expander("What a video can't give (and what was inferred)"):
+            st.write("**Not on these screens, so left out of the JSON:**\n\n"
+                     + "\n".join(f"- {x}" for x in nc["never_on_these_screens"]))
+            if nc["hint_levels_of_obtained_skills"]:
+                st.write("**Hint levels hidden because the skill is already obtained** (the card shows "
+                         "'Obtained' instead of a hint badge): " + ", ".join(nc["hint_levels_of_obtained_skills"]))
+            st.write("**Inferred, not read from the screen:**\n\n"
+                     + "\n".join(f"- {x}" for x in nc["inferred_not_read"]))
     if srep.get("ambiguous_ids"):
         st.warning("These names match more than one game skill, so I picked the lowest ID — "
                    "double-check them: " + ", ".join(f"{a['name']} ({a['chosen']})" for a in srep["ambiguous_ids"]))

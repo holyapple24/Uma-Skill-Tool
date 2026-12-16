@@ -5,8 +5,8 @@ umadump's active-career data (`single_mode_load_common.chara_info`).
 
 ## Record
 One video (portrait iPhone recording, same shape as 1180×2556), any order:
-1. **Complete Career** screen, Attributes tab (fans, aptitudes)
-2. Tap **Details** and leave the popup open ~1 second (exact stats + caps, growth rates, potential level, stars)
+1. **Complete Career** screen, Attributes tab (fans, the five current stats, aptitudes)
+2. Tap **Details** and leave the popup open ~1 second (stat caps, growth rates, potential level, stars). Optional for current stats: they are read from the Complete Career screen if you skip it or go fast
 3. **Skills / Learn** list, scrolled top to bottom (skill points, costs, hint levels, obtained skills)
 
 Anything missing is reported as a warning and left out of the JSON, never guessed.
@@ -15,6 +15,7 @@ Anything missing is reported as a warning and left out of the JSON, never guesse
 - `streamlit_app.py` – the web app (upload → job → download)
 - `career_video_to_json.py` – finds each screen in the video and reads it (also a CLI: `python career_video_to_json.py video.mp4 --out out/`)
 - `skill_video_to_json.py` – the skill-list stitcher/reader from the original tool (used by the above)
+- `check_against_dump.py` – `python check_against_dump.py career_data.json real_dump.json` compares a result with a real umadump career dump
 - `skill_ids.json`, `skill_info.json`, `build_skill_ids.py` – unchanged
 
 ## Output
@@ -30,3 +31,25 @@ Notes
 - `rarity` = stars shown on the card, `talent_level` = "Potential Lvl". `group_id` = skill id // 10.
   Both mappings are inferred, not verified against a memory dump.
 - Not recoverable from video, so absent: `turn`, `scenario_id`, `support_card_array`, `default_max_*`, race history, etc.
+
+## Checked against a real career
+A recording of a finished career (480x1040 screen recording) was compared with the umadump JSON of the same run:
+all 25 scalar fields matched (stats, caps, fans, stars, potential, all 10 aptitudes, skill points, card_id),
+`skill_array` matched exactly (5/5), and 52 of 56 `skill_tips_array` entries matched with no wrong levels.
+The 4 missing hints are skills that were already obtained: their card shows "Obtained" instead of a hint badge,
+so the hint level isn't on screen.
+
+Things the video code does that are inferred (they matched that one dump, but aren't verified more widely):
+- an inherited unique skill's ID is `900000 + (unique id % 100000)` (110681 -> 910681), also for its hint group
+- the Uma's own unique skill's `level` in `skill_array` equals Potential Lvl
+- a stat at its cap shows a gold MAX badge in the popup; the value is taken from the cap shown under it
+
+## Recent changes (career-b)
+- Skill list is recognised on recordings whose "Skill Points" tag renders lime rather than teal.
+- Hint badges ("Hint Lvl 3 / 30% OFF!") are read line by line from the badge's own bounding box, using the blue channel.
+- ○/◎ marks are found by shape (they were being misread by OCR); name OCR adapts to grey "Obtained" cards.
+- Skill names tolerate a one-letter OCR slip when the match is unambiguous (Moxte -> Moxie).
+- The app lists what a video can't provide and what was inferred.
+- Current stats come from the Complete Career screen (the Details popup is only needed for caps, growth, stars, potential).
+- Skills that share a name (e.g. Firm Resolve) are told apart by their description text.
+- Junk after a valid skill name (e.g. a sparkle over an Obtained card) no longer makes the skill lose its ID.
