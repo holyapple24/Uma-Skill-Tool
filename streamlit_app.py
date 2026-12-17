@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-16-career-d"
-COMPATIBLE_SCRIPTS = {"2026-12-16-career-d"}      # career_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-17-career-e"
+COMPATIBLE_SCRIPTS = {"2026-12-17-career-e"}      # career_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -97,12 +97,19 @@ def start_job(path, name, add_evolved=True):
             jobs.pop(k, None)
     job_id = uuid.uuid4().hex[:10]
     job = {"id": job_id, "name": name, "status": "running", "frac": 0.0,
-           "msg": "Starting…", "started": now, "finished": None,
+           "msg": "Starting…", "started": now, "finished": None, "deadline": None,
            "error": None, "career": None, "rep": None}
     jobs[job_id] = job
 
-    def on_progress(frac, msg):
-        job["frac"], job["msg"] = frac, msg
+    def on_progress(frac, msg, eta=None):
+        job["frac"], job["msg"] = max(job["frac"], frac), msg          # the bar never goes backwards
+        if eta is not None:
+            # Time left counts down: a new estimate is only taken if it is sooner, or if the old one
+            # was missed by a wide margin (so a bad early guess can't leave it stuck at zero).
+            deadline, now_ = time.time() + eta, time.time()
+            old = job.get("deadline")
+            if old is None or deadline < old or deadline - old > 8:
+                job["deadline"] = deadline
 
     def work():
         try:
@@ -221,8 +228,9 @@ def render_job(job):
     if job["status"] == "running":
         frac = job["frac"]
         eta = ""
-        if 0.1 < frac < 0.97:
-            eta = f" · about {int((time.time() - job['started']) * (1 - frac) / frac) + 1}s left"
+        if job.get("deadline"):
+            left = job["deadline"] - time.time()
+            eta = f" · about {int(left) + 1}s left" if left > 1 else " · finishing up…"
         st.progress(min(max(frac, 0.0), 1.0), text=job["msg"] + eta)
         st.caption("It keeps running on the server, so you can switch apps. "
                    "Come back to this page to see the result.")
@@ -234,12 +242,81 @@ def render_job(job):
         took = int((job["finished"] or time.time()) - job["started"])
         st.caption(f"{job['name']} · finished in {took}s")
         render_results(job["career"], job["rep"])
-    if job["status"] != "running" and st.button("Start a new video"):
-        st.query_params.clear()
-        st.rerun()
+    if job["status"] != "running":
+        c1, c2 = st.columns(2)
+        if c1.button("Start a new video"):
+            st.query_params.clear()
+            st.rerun()
+        if c2.button("Delete this job"):
+            get_jobs().pop(job["id"], None)
+            st.query_params.clear()
+            st.rerun()
+
+
+UPLOAD_BAR_JS = """
+<script>
+(function () {
+  try {
+    var P = window.parent;
+    if (!P || P.__umaUploadBar) return;
+    P.__umaUploadBar = true;
+    var D = P.document, bar = null;
+    function el() {
+      if (bar && D.body.contains(bar)) return bar;
+      bar = D.createElement('div');
+      bar.setAttribute('style', 'position:fixed;left:0;right:0;top:0;z-index:2147483647;display:none;' +
+        'padding:calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;background:#1f2937;color:#fff;' +
+        'font:14px -apple-system,system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.4)');
+      bar.innerHTML = '<div class="t"></div><div style="height:8px;border-radius:4px;background:#4b5563;' +
+        'margin-top:6px;overflow:hidden"><div class="f" style="height:100%;width:0;background:#ff4b4b;' +
+        'transition:width .2s"></div></div>';
+      D.body.appendChild(bar);
+      return bar;
+    }
+    function mb(n) { return (n / 1048576).toFixed(1); }
+    var open = P.XMLHttpRequest.prototype.open, send = P.XMLHttpRequest.prototype.send;
+    P.XMLHttpRequest.prototype.open = function (m, u) {
+      this.__umaUrl = String(u || '');
+      return open.apply(this, arguments);
+    };
+    P.XMLHttpRequest.prototype.send = function () {
+      try {
+        if (/upload_file/.test(this.__umaUrl || '') && this.upload) {
+          var b = el(), t0 = Date.now(), x = this;
+          b.style.display = 'block';
+          b.querySelector('.t').textContent = 'Uploading video…';
+          b.querySelector('.f').style.width = '0';
+          x.upload.addEventListener('progress', function (e) {
+            if (!e.lengthComputable) return;
+            var pct = Math.min(100, Math.round(100 * e.loaded / e.total));
+            var secs = (Date.now() - t0) / 1000, rate = secs > 0.5 ? e.loaded / secs : 0;
+            var left = rate ? Math.ceil((e.total - e.loaded) / rate) : null;
+            b.querySelector('.t').textContent = 'Uploading video… ' + pct + '%  (' + mb(e.loaded) + ' of ' +
+              mb(e.total) + ' MB' + (left !== null && pct < 100 ? ', about ' + left + 's left' : '') + ')';
+            b.querySelector('.f').style.width = pct + '%';
+          });
+          x.addEventListener('loadend', function () {
+            var ok = x.status >= 200 && x.status < 300;
+            b.querySelector('.t').textContent = ok ? 'Upload finished. You can switch apps once the job starts.'
+                                                    : 'Upload failed. Try again.';
+            b.querySelector('.f').style.width = ok ? '100%' : '0';
+            setTimeout(function () { b.style.display = 'none'; }, ok ? 2500 : 6000);
+          });
+        }
+      } catch (e) {}
+      return send.apply(this, arguments);
+    };
+  } catch (e) {}
+})();
+</script>
+"""
 
 
 def render_new_job_form():
+    try:
+        components.html(UPLOAD_BAR_JS, height=0)        # only adds a progress bar; harmless if it can't run
+    except Exception:
+        pass
     up = st.file_uploader("Screen recording", type=["mp4", "mov", "m4v"])
     add_evolved = st.checkbox("Add evolved skills (for skills marked Evo, assuming evolution conditions are met)",
                               value=True)
@@ -248,8 +325,8 @@ def render_new_job_form():
                "leave it open for a second; scroll its Conditions tab if there are several conditions), and the "
                "skill-learning list scrolled from top to bottom.")
     st.caption("Scroll at whatever speed is comfortable, as long as the list never jumps.")
-    st.caption("Wait until the progress bar appears before switching apps (the upload has to "
-               "finish first).")
+    st.caption("Wait for the upload bar at the top of the screen to finish before switching apps "
+               "(the upload has to finish first).")
     if up is not None and st.button("Make career_data.json", type="primary"):
         suffix = os.path.splitext(up.name)[1] or ".mp4"
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as f:
@@ -261,7 +338,8 @@ def render_new_job_form():
 
 def render_recent_jobs():
     """Fallback for when the browser reopens the app at its start page (no job in the URL)."""
-    jobs = sorted(get_jobs().values(), key=lambda j: j["started"], reverse=True)[:5]
+    all_jobs = sorted(get_jobs().values(), key=lambda j: j["started"], reverse=True)
+    jobs = all_jobs[:5]
     if not jobs:
         return
     st.divider()
@@ -269,9 +347,23 @@ def render_recent_jobs():
     for j in jobs:
         age = int((time.time() - j["started"]) / 60)
         label = {"running": "running", "done": "done", "error": "failed"}[j["status"]]
-        if st.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"]):
+        if j["status"] == "running":                       # a running job can't be stopped, so no ✕
+            if st.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"], use_container_width=True):
+                st.query_params["job"] = j["id"]
+                st.rerun()
+            continue
+        c_open, c_del = st.columns([5, 1])
+        if c_open.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"], use_container_width=True):
             st.query_params["job"] = j["id"]
             st.rerun()
+        if c_del.button("✕", key="del_" + j["id"], help="Delete this job", use_container_width=True):
+            get_jobs().pop(j["id"], None)
+            st.rerun()
+    if any(j["status"] != "running" for j in all_jobs) and st.button("Clear all finished jobs"):
+        for j in all_jobs:
+            if j["status"] != "running":
+                get_jobs().pop(j["id"], None)
+        st.rerun()
 
 
 def main():

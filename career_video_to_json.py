@@ -18,9 +18,9 @@ Screens it understands (it finds them by itself, in any order):
 Usage:  python career_video_to_json.py recording.mp4 [--out DIR]
 Needs:  ffmpeg, tesseract, and  pip install opencv-python-headless pytesseract numpy
 """
-SCRIPT_VERSION = "2026-12-16-career-d"
+SCRIPT_VERSION = "2026-12-17-career-e"
 
-import argparse, collections, copy, hashlib, heapq, importlib.util, json, math, os, re, subprocess, sys
+import argparse, collections, copy, difflib, hashlib, time, heapq, importlib.util, json, math, os, re, subprocess, sys
 
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 import cv2, numpy as np, pytesseract
@@ -233,7 +233,10 @@ def _banner_header(img, a, b):
                     if st[i][4] > 12 and st[i][3] >= 10],   # thin lines (the divider under the name) aren't glyphs
                    key=lambda c: c[0])
     mark, cut = "", band.shape[1]
-    if len(comps) > 3:
+    nest = skills_module().ring_from_components(comps, 18, 40, 6)       # ◎ = two concentric rings
+    if nest:
+        mark, cut = "◎", nest[1] - 4
+    elif len(comps) > 3:
         x, y, w, hh = comps[-1]
         gap = x - max(c[0] + c[2] for c in comps[:-1])
         if 0.75 <= w / max(hh, 1) <= 1.3 and hh >= 20 and gap >= 8:
@@ -266,6 +269,27 @@ def read_conditions(img):
     return names
 
 
+def read_potential(img):
+    """Potential Lvl: the single dark digit just right of the 'Potential Lvl' pill. Found as its own blob
+    (digit-sized, dark) instead of OCR-ing a fixed window, which was off by a few pixels from run to run."""
+    reg = img[555:645, 893:975]
+    m = (reg.max(axis=2) < 135).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    best = None
+    for i in range(1, n):
+        x, y, w, h, a = (int(v) for v in st[i])
+        if 22 <= h <= 46 and 8 <= w <= 34 and a > 60 and (best is None or a > best[4]):
+            best = (x, y, w, h, a)
+    if best is None:
+        return None
+    x, y, w, h, _ = best
+    pad = 6
+    crop = m[max(0, y - pad):y + h + pad, max(0, x - pad):x + w + pad] * 255
+    crop = cv2.copyMakeBorder(crop, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=0)
+    crop = 255 - cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    return _int(_ocr(crop, "--psm 10 -c tessedit_char_whitelist=12345"), 1, 5)
+
+
 def read_popup(img):
     """One 'Umamusume Details' frame -> dict of everything readable (None where it isn't)."""
     r = {"stats": {}, "max": {}, "growth": {}}
@@ -283,7 +307,7 @@ def read_popup(img):
         m = re.search(r"(\d{1,2})\s*%", txt)
         r["growth"][name] = int(m.group(1)) if m else None
     r["aptitudes"], r["aptitude_notes"] = read_aptitudes(img, APT_POPUP)
-    r["potential"] = _int(_ocr(_dark_mask(img[572:622, 890:945]), "--psm 7 -c tessedit_char_whitelist=12345"), 1, 5)
+    r["potential"] = read_potential(img)
     r["title"] = _ocr(_dark_mask(img[458:508, 650:920]), "--psm 7").strip("[] |>")
     r["name"] = _ocr(_dark_mask(img[512:568, 620:960]), "--psm 7")
     hsv = _hsv(img[655:690, 110:335])
@@ -377,6 +401,7 @@ def scan(video, progress=None):
     if dur and dur > 240:
         raise ValueError("That video is longer than 4 minutes. Record just the career-end screens.")
     expected = S.video_frame_count(video) or (math.ceil(dur * 30) if dur else None)
+    t_scan = time.time()
     found = {"counts": collections.Counter(), "cc": [], "popup": [], "ccs": [], "sp": None}
     popup_heap, cc_seen, learn_seen = [], 0, 0
     ccs_prev = ccs_kept = None
@@ -386,8 +411,8 @@ def scan(video, progress=None):
         nonlocal cc_seen, learn_seen, ccs_prev, ccs_kept
         for n, im in enumerate(iter_full_frames(video)):
             if progress and expected and n % 5 == 0:
-                progress(0.55 * min(n + 1, expected) / expected,
-                         f"Reading frame {min(n + 1, expected)} of about {expected}")
+                progress(SCAN_SHARE * min(n + 1, expected) / expected,
+                         f"Reading the video… {int(100 * min(n + 1, expected) / expected)}%")
             kind = classify(im)
             found["counts"][kind] += 1
             if kind == "learn":
@@ -424,6 +449,7 @@ def scan(video, progress=None):
         kept, stats = [], {"frames": sum(found["counts"].values())}
     found["popup"] = [x[2] for x in sorted(popup_heap, key=lambda t: t[1])]
     found["kept"], found["stats"] = kept, stats
+    found["scan_seconds"], found["scan_frames"] = time.time() - t_scan, sum(found["counts"].values())
     return found
 
 
@@ -515,12 +541,34 @@ def read_cc_skill_names(frames, S):
     return names, unmatched
 
 
+SCAN_SHARE = 0.25          # the video scan is about a quarter of the total time
+# Rough seconds of work per item (measured on one machine); the real speed is calibrated from the scan.
+W_POPUP, W_CC, W_CCS, W_SKILL, W_FINISH = 1.6, 0.6, 0.5, 0.42, 3.0
+
+
 def build_career(found, progress=None, add_evolved=True):
     S = skills_module()
     rep = {"screens_found": dict(found["counts"]), "warnings": [], "notes": []}
     popup = cc = None
+    # Progress is weighted by how long each step really takes, so the bar moves steadily and the
+    # time left is worked out from the work that remains (not from how long the first part took).
+    speed = min(4.0, max(0.4, (found.get("scan_seconds", 13.0) / max(found.get("scan_frames", 350), 1)) / 0.036))
+    n_pop, n_cc, n_ccs = len(found["popup"]), len(found["cc"]), len(found.get("ccs", []))
+    plan = {"total": n_pop * W_POPUP + n_cc * W_CC + n_ccs * W_CCS
+                     + max(1, round(len(found["kept"]) * 1.12)) * W_SKILL + W_FINISH, "done": 0.0}
+
+    def tick(msg, add=0.0):
+        plan["done"] += add
+        if progress:
+            frac = SCAN_SHARE + (1 - SCAN_SHARE) * min(plan["done"] / plan["total"], 0.99)
+            progress(frac, msg, max(0.0, plan["total"] - plan["done"]) * speed)
+
+    tick("Reading the screens…")
     if found["popup"]:
-        reads = [read_popup(im) for im in found["popup"]]
+        reads = []
+        for i, im in enumerate(found["popup"]):
+            reads.append(read_popup(im))
+            tick(f"Reading the Details popup ({i + 1} of {n_pop})", W_POPUP)
         popup, pn = merge_popups(reads)
         rep["notes"] += [f"popup: {n}" for n in pn]
         rep["popup_frames_read"] = len(reads)
@@ -528,7 +576,10 @@ def build_career(found, progress=None, add_evolved=True):
         rep["warnings"].append("No 'Umamusume Details' popup in the video, so stat caps, growth rates, "
                                "stars and potential level are missing. Tap Details during the recording.")
     if found["cc"]:
-        ccs = [read_cc(im) for im in found["cc"]]
+        ccs = []
+        for i, im in enumerate(found["cc"]):
+            ccs.append(read_cc(im))
+            tick(f"Reading the Complete Career screen ({i + 1} of {n_cc})", W_CC)
         fans, _, _ = _vote([c["fans"] for c in ccs])
         apt = {k: _vote([c["aptitudes"].get(k) for c in ccs])[0] for k in APTITUDE_FIELDS}
         cc = {"fans": fans, "aptitudes": apt, "sp": _vote([c.get("sp") for c in ccs])[0],
@@ -567,14 +618,22 @@ def build_career(found, progress=None, add_evolved=True):
     if sp is None and cc and cc.get("sp") is not None:
         sp = cc["sp"]                                   # Skill Pts on the Complete Career screen
     cc_names, cc_unmatched = read_cc_skill_names(found.get("ccs", []), S)
+    tick("Reading the Skills tab", n_ccs * W_CCS)
     if found.get("ccs"):
         rep["cc_skills_tab"] = {"frames_read": len(found["ccs"]), "skills": cc_names, "unmatched": cc_unmatched}
         rep["warnings"] += [f"Skills tab shows '{n}' but I couldn't match it to a skill ID; it was left out of "
                             "skill_array." for n in cc_unmatched]
     kept = found["kept"]
     if kept:
-        groups, info = S.read_aligned(kept, lambda k, n: progress and progress(0.55 + 0.35 * k / max(n, 1),
-                                                                               f"Reading skill {k} of {n}"))
+        base = plan["done"]
+
+        def skill_progress(k, n):
+            plan["total"] = base + n * W_SKILL + W_FINISH      # now the real number of skills is known
+            plan["done"] = base + k * W_SKILL
+            tick(f"Reading skill {k} of {n}")
+
+        groups, info = S.read_aligned(kept, skill_progress)
+        tick("Putting the results together…")
         if len(groups) >= 1:
             tree, srep = S.finalize(groups, sp, False, stitched=True, add_evolved=add_evolved,
                                     extra_acquired=cc_names)
@@ -684,7 +743,9 @@ def build_career(found, progress=None, add_evolved=True):
     # name on screen vs the Uma her unique skill points to
     if popup and popup.get("name") and uma:
         a, b = re.sub(r"[^a-z]", "", popup["name"].lower()), re.sub(r"[^a-z]", "", base_uma_name(uma["name"]).lower())
-        if a and b and a != b and not (a in b or b in a):
+        # the name is printed over a busy picture, so allow stray letters: only warn when it's really different
+        close = difflib.SequenceMatcher(None, a, b).ratio() >= 0.6 or (len(b) >= 5 and b[:5] in a)
+        if a and b and a != b and not (a in b or b in a) and not close:
             rep["warnings"].append(f"The name on screen ({popup['name']}) doesn't match the Uma her unique "
                                    f"skill belongs to ({base_uma_name(uma['name'])}); card_id may be wrong.")
     career, filled = apply_filler(chara, extras)
@@ -717,16 +778,18 @@ def build_career(found, progress=None, add_evolved=True):
 
 def analyze_video(video, progress=None, add_evolved=True):
     """Video file -> (career_data dict, report dict)."""
-    def report(frac, msg):
+    def report(frac, msg, eta=None):
         if progress:
-            progress(min(max(frac, 0.0), 1.0), msg)
+            if eta is None:
+                progress(min(max(frac, 0.0), 1.0), msg)
+            else:
+                progress(min(max(frac, 0.0), 1.0), msg, eta)
 
     report(0.0, "Reading the video…")
     found = scan(video, report)
     if not any(found["counts"].get(k) for k in ("cc", "cc_skills", "popup", "learn")):
         raise ValueError("None of the expected screens were found. Record the Complete Career screen, "
                          "the Umamusume Details popup and the skill-learning list.")
-    report(0.55, "Reading the screens…")
     career, rep = build_career(found, report, add_evolved)
     report(1.0, "Done")
     return career, rep

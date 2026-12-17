@@ -62,4 +62,9 @@ Things the video code does that are inferred (they matched that one dump, but ar
 - All active conditions on the popup are read, not just the first. IDs known so far are in `condition_ids.json`
   (Fast Learner still needs its ID from a dump).
 - Any field normally read from the video that couldn't be read this time is named in a warning as a PLACEHOLDER.
+- The Medium Straightaways/Corners ◎ case: ◎ is two concentric rings and is now detected; if a mark still can't be read, a
+  tier whose ○/◎ partner you already own is taken as the other one.
+- The progress bar follows the real work (video, popup, Complete Career, skills) and the time left counts down.
+- The upload shows its own progress bar at the top of the screen (best effort: it hooks into Streamlit's upload request).
+- Recent jobs can be deleted one by one (✕) or all at once; running jobs can't be stopped or deleted.
 

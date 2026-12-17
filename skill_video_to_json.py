@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-16-career-d"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-17-career-e"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -164,6 +164,24 @@ def _name_mask(img, y0):
     return (g < max(60.0, bg * 0.6)).astype(np.uint8)
 
 
+def ring_from_components(comps, lo, hi, min_gap=8):
+    """◎ is drawn as two concentric rings, so the glyph is two connected components, one inside the other,
+    and the 'last' one found is the small inner ring. comps are (x, y, w, h) sorted by x. If the last
+    component sits inside the one before it and that one is ring-sized and set apart from the text,
+    it's a ◎. Returns ('◎', x of the outer ring) or None."""
+    if len(comps) < 3:
+        return None
+    ix, iy, iw, ih = comps[-1]
+    ox, oy, ow, oh = comps[-2]
+    inside = ox <= ix and oy <= iy and ox + ow >= ix + iw and oy + oh >= iy + ih
+    if not (inside and lo <= ow <= hi and lo <= oh <= hi and 0.78 <= ow / oh <= 1.28):
+        return None
+    rest = comps[:-2]
+    if rest and ox - max(c[0] + c[2] for c in rest) < min_gap:
+        return None
+    return "◎", ox
+
+
 def find_mark_gray(reg, lo=22, hi=38):
     """Shape-based ○ / ◎ detection (OCR confuses them with all sorts of characters, especially
     in a soft recording). reg is the max-channel image of one name line. The mark is the last glyph:
@@ -174,6 +192,9 @@ def find_mark_gray(reg, lo=22, hi=38):
     comps = sorted([tuple(st[i][:4]) for i in range(1, n) if st[i][4] > 12], key=lambda r: r[0])
     if len(comps) < 3:
         return "", None
+    mk = ring_from_components(comps, lo, hi)
+    if mk:
+        return mk
     x, y, w, h = comps[-1]
     prev_right = max(c[0] + c[2] for c in comps[:-1])
     # frames are all normalised to 1180 px wide, so the ring is always about 23-30 px across
@@ -752,6 +773,24 @@ def finalize(groups, sp, add_tiers=False, stitched=False, add_evolved=True, extr
         if sid_x is not None and all(a["skillId"] != sid_x for a in acquired):
             acquired.append({"skillId": sid_x, "name": nm, "currentLevel": 1, "source": "complete career skills tab"})
             report.append({"name": nm, "status": "acquired", "notes": ["from the Complete Career Skills tab"]})
+    # A tiered skill whose ○/◎ mark couldn't be read: once you own the ○ version the list offers the ◎ one
+    # (and the other way round), so if exactly one tier isn't already owned, that's the one on screen.
+    have = {a["skillId"] for a in acquired}
+    for e in buyable:
+        if e["skillId"] >= 0 or " " not in e["name"] or e["name"][-1] in "○◎×":
+            continue
+        opts = [(m, lookup_ids(f"{e['name']} {m}", id_table)) for m in ("◎", "○")]
+        free = [(m, ids[0]) for m, ids in opts if ids and ids[0] not in have]
+        if len(free) == 1 and any(ids for _, ids in opts):
+            base_name = e["name"]
+            e["skillId"], e["name"] = free[0][1], f"{base_name} {free[0][0]}"
+            if base_name in missing_ids:
+                missing_ids.remove(base_name)
+            for r_ in report:
+                if r_.get("name") == base_name:
+                    r_["name"] = e["name"]
+                    r_.setdefault("notes", []).append(
+                        f"mark not readable; taken as {free[0][0]} because the other tier is already owned")
     uma = identify_uma(acquired)
     # A unique skill that belongs to a *different* Uma is an inherited one. The game gives those
     # IDs 9xxxxx (unique 110681 -> inherited 910681; checked against a real career dump).
