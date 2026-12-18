@@ -18,7 +18,7 @@ Screens it understands (it finds them by itself, in any order):
 Usage:  python career_video_to_json.py recording.mp4 [--out DIR]
 Needs:  ffmpeg, tesseract, and  pip install opencv-python-headless pytesseract numpy
 """
-SCRIPT_VERSION = "2026-12-17-career-e"
+SCRIPT_VERSION = "2026-12-18-career-f"
 
 import argparse, collections, copy, difflib, hashlib, time, heapq, importlib.util, json, math, os, re, subprocess, sys
 
@@ -95,6 +95,13 @@ def _frac(hsv, h0, h1, s0, v0=0):
 
 def _hsv(region):
     return cv2.cvtColor(np.ascontiguousarray(region), cv2.COLOR_RGB2HSV)
+
+
+def popup_tab(im):
+    """Which tab of the Details popup is open: 'conditions' (green on the left) or 'skills' (green on the right)."""
+    left = _frac(_hsv(im[1250:1296:2, 60:560:2]), 30, 55, 150)
+    right = _frac(_hsv(im[1250:1296:2, 620:1120:2]), 30, 55, 150)
+    return "skills" if right > 0.6 and right > left else "conditions"
 
 
 def classify(im):
@@ -402,13 +409,13 @@ def scan(video, progress=None):
         raise ValueError("That video is longer than 4 minutes. Record just the career-end screens.")
     expected = S.video_frame_count(video) or (math.ceil(dur * 30) if dur else None)
     t_scan = time.time()
-    found = {"counts": collections.Counter(), "cc": [], "popup": [], "ccs": [], "sp": None}
-    popup_heap, cc_seen, learn_seen = [], 0, 0
-    ccs_prev = ccs_kept = None
+    found = {"counts": collections.Counter(), "cc": [], "popup": [], "ccs": [], "psk": [], "sp": None}
+    popup_heap, cond_heap, cc_seen, learn_seen = [], [], 0, 0
+    ccs_prev = ccs_kept = psk_prev = psk_kept = None
     buf = np.zeros((S.FRAME_Y0 + S.FRAME_H, W, 3), np.uint8)
 
     def learn_frames():
-        nonlocal cc_seen, learn_seen, ccs_prev, ccs_kept
+        nonlocal cc_seen, learn_seen, ccs_prev, ccs_kept, psk_prev, psk_kept
         for n, im in enumerate(iter_full_frames(video)):
             if progress and expected and n % 5 == 0:
                 progress(SCAN_SHARE * min(n + 1, expected) / expected,
@@ -438,16 +445,30 @@ def scan(video, progress=None):
                 # keep the sharpest frames: the popup fades in, so early frames are washed out
                 score = float(cv2.cvtColor(im[770:860:3, 40:1140:3], cv2.COLOR_RGB2GRAY).std())
                 item = (score, n, im.copy())
-                if len(popup_heap) < 7:
+                if len(popup_heap) < 5:
                     heapq.heappush(popup_heap, item)
                 elif score > popup_heap[0][0]:
                     heapq.heapreplace(popup_heap, item)
+                if popup_tab(im) == "conditions":          # conditions only show on that tab: keep its best frames
+                    if len(cond_heap) < 4:
+                        heapq.heappush(cond_heap, item)
+                    elif score > cond_heap[0][0]:
+                        heapq.heapreplace(cond_heap, item)
+                else:                                      # Skills tab: keep still frames that show something new
+                    small = cv2.cvtColor(im[1330:2075:4, 30:1150:4], cv2.COLOR_RGB2GRAY).astype(np.int16)
+                    still = psk_prev is not None and float(np.abs(small - psk_prev).mean()) < 2.0
+                    if still and (psk_kept is None or float(np.abs(small - psk_kept).mean()) > 4.0) \
+                            and len(found["psk"]) < 30:
+                        found["psk"].append(im.copy())
+                        psk_kept = small
+                    psk_prev = small
 
     try:
         kept, stats = S.align_frames(learn_frames())
     except ValueError:                                  # no skill list in the video
         kept, stats = [], {"frames": sum(found["counts"].values())}
-    found["popup"] = [x[2] for x in sorted(popup_heap, key=lambda t: t[1])]
+    merged = {x[1]: x for x in popup_heap + cond_heap}          # sharpest overall, plus the sharpest Conditions-tab frames
+    found["popup"] = [x[2] for x in sorted(merged.values(), key=lambda t: t[1])]
     found["kept"], found["stats"] = kept, stats
     found["scan_seconds"], found["scan_frames"] = time.time() - t_scan, sum(found["counts"].values())
     return found
@@ -546,6 +567,29 @@ SCAN_SHARE = 0.25          # the video scan is about a quarter of the total time
 W_POPUP, W_CC, W_CCS, W_SKILL, W_FINISH = 1.6, 0.6, 0.5, 0.42, 3.0
 
 
+def read_popup_skill_names(frames, S):
+    """Owned skills from the Details popup's Skills tab -> (full names, {name: level}, names without an ID).
+    Same rule as the Complete Career list: accepted when an exact match is seen once or any match twice."""
+    table = S.id_table()
+    seen = collections.OrderedDict()
+    levels, junk = {}, collections.Counter()
+    for im in frames:
+        for name, mark, level in S.read_popup_skill_chips(im):
+            key = re.sub(r"[^a-z0-9]", "", name.lower())
+            exact = key in table[2]
+            full = f"{S.snap_name(name, table)} {mark}".strip()
+            if S.lookup_ids(full, table):
+                rec = seen.setdefault(full, [0, False])
+                rec[0] += 1
+                rec[1] = rec[1] or exact
+                if level:
+                    levels[full] = level
+            else:
+                junk[full] += 1
+    names = [n for n, (cnt, exact) in seen.items() if exact or cnt >= 2]
+    return names, {n: v for n, v in levels.items() if n in names}, [n for n, c in junk.items() if c >= 2 and len(n) >= 4]
+
+
 def build_career(found, progress=None, add_evolved=True):
     S = skills_module()
     rep = {"screens_found": dict(found["counts"]), "warnings": [], "notes": []}
@@ -554,7 +598,8 @@ def build_career(found, progress=None, add_evolved=True):
     # time left is worked out from the work that remains (not from how long the first part took).
     speed = min(4.0, max(0.4, (found.get("scan_seconds", 13.0) / max(found.get("scan_frames", 350), 1)) / 0.036))
     n_pop, n_cc, n_ccs = len(found["popup"]), len(found["cc"]), len(found.get("ccs", []))
-    plan = {"total": n_pop * W_POPUP + n_cc * W_CC + n_ccs * W_CCS
+    n_psk = len(found.get("psk", []))
+    plan = {"total": n_pop * W_POPUP + n_cc * W_CC + (n_ccs + n_psk) * W_CCS
                      + max(1, round(len(found["kept"]) * 1.12)) * W_SKILL + W_FINISH, "done": 0.0}
 
     def tick(msg, add=0.0):
@@ -595,11 +640,12 @@ def build_career(found, progress=None, add_evolved=True):
             cc["fans"] = f2
         if cc.get("sp") is None:
             cc["sp"] = p2
-    if not found["cc"]:
-        rep["warnings"].append("No Complete Career Attributes tab in the video, so the current stats and aptitudes "
-                               "come from the Details popup only.")
-    if (cc is None or cc.get("fans") is None) and not found["cc"]:
-        rep["warnings"].append("The fan count could not be read.")
+    if not found["cc"] and not found["popup"]:
+        rep["warnings"].append("Neither the Complete Career Attributes tab nor the Details popup is in the video, "
+                               "so the current stats and aptitudes are missing.")
+    if cc is None or cc.get("fans") is None:
+        rep["warnings"].append("Fans are only shown on the Complete Career screen, which isn't in this video, "
+                               "so the fan count is a placeholder.")
 
     # aptitudes: popup is cleaner; use the Complete Career screen as the check or the fallback
     apt = {}
@@ -619,6 +665,14 @@ def build_career(found, progress=None, add_evolved=True):
         sp = cc["sp"]                                   # Skill Pts on the Complete Career screen
     cc_names, cc_unmatched = read_cc_skill_names(found.get("ccs", []), S)
     tick("Reading the Skills tab", n_ccs * W_CCS)
+    psk_names, psk_levels, psk_unmatched = read_popup_skill_names(found.get("psk", []), S)
+    tick("Reading the Details popup's Skills tab", n_psk * W_CCS)
+    if found.get("psk"):
+        rep["details_skills_tab"] = {"frames_read": n_psk, "skills": psk_names, "levels": psk_levels,
+                                     "unmatched": psk_unmatched}
+        rep["warnings"] += [f"The Details popup's Skills tab shows '{n}' but I couldn't match it to a skill ID; "
+                            "it was left out of skill_array." for n in psk_unmatched]
+    owned_names = list(dict.fromkeys(psk_names + cc_names))     # owned skills seen on either screen
     if found.get("ccs"):
         rep["cc_skills_tab"] = {"frames_read": len(found["ccs"]), "skills": cc_names, "unmatched": cc_unmatched}
         rep["warnings"] += [f"Skills tab shows '{n}' but I couldn't match it to a skill ID; it was left out of "
@@ -636,20 +690,20 @@ def build_career(found, progress=None, add_evolved=True):
         tick("Putting the results together…")
         if len(groups) >= 1:
             tree, srep = S.finalize(groups, sp, False, stitched=True, add_evolved=add_evolved,
-                                    extra_acquired=cc_names)
+                                    extra_acquired=owned_names)
             srep["stitch"] = {**found["stats"], **info}
             if info.get("suspected_missing_cards"):
                 rep["warnings"].append(f"The skill list scrolled too fast in places: about "
                                        f"{info['suspected_missing_cards']} skill(s) may be missing.")
-    if srep is None and cc_names:                       # no learn list in the video: the Skills tab alone
-        tree, srep = S.finalize([], sp, False, stitched=True, add_evolved=False, extra_acquired=cc_names)
+    if srep is None and owned_names:                       # no learn list in the video: the Skills tab alone
+        tree, srep = S.finalize([], sp, False, stitched=True, add_evolved=False, extra_acquired=owned_names)
         rep["warnings"].append("No skill-learning list in the video, so hint levels and costs are missing "
-                               "(acquired skills were read from the Complete Career Skills tab).")
+                               "(acquired skills were read from the Skills tab).")
     if srep is None:
         rep["warnings"].append("No skill list found in the video, so skills and skill points are missing.")
-    elif not found.get("ccs"):
-        rep["warnings"].append("The Complete Career screen's Skills tab isn't in the video, so skill_array comes "
-                               "only from the 'Obtained' cards in the learn list. Open the Skills tab and scroll it.")
+    elif not (found.get("ccs") or found.get("psk")):
+        rep["warnings"].append("No Skills tab (Complete Career screen or Details popup) in the video, so skill_array "
+                               "comes only from the 'Obtained' cards in the learn list. Open a Skills tab.")
     if sp is None and kept:
         rep["warnings"].append("Couldn't read the skill points.")
 
@@ -705,9 +759,12 @@ def build_career(found, progress=None, add_evolved=True):
         if a["skillId"] <= 0:
             continue
         level = a["currentLevel"]
-        if own_unique and a["skillId"] == own_unique and chara.get("talent_level"):
+        shown = psk_levels.get(a.get("name"))
+        if shown:
+            level = shown                              # 'Lvl n' printed on the Details popup's Skills tab
+        elif own_unique and a["skillId"] == own_unique and chara.get("talent_level"):
             level = chara["talent_level"]          # unique skill level follows Potential Lvl (seen: 5 and 5)
-        if own_unique and a["skillId"] == own_unique and not chara.get("talent_level"):
+        if own_unique and a["skillId"] == own_unique and not shown and not chara.get("talent_level"):
             rep["notes"].append("unique skill level left at 1: it follows Potential Lvl, which needs the Details popup")
         chara["skill_array"].append({"skill_id": a["skillId"], "level": level})
     chara["skill_array"].sort(key=lambda a: a["skill_id"])

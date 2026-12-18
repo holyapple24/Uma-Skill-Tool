@@ -67,4 +67,7 @@ Things the video code does that are inferred (they matched that one dump, but ar
 - The progress bar follows the real work (video, popup, Complete Career, skills) and the time left counts down.
 - The upload shows its own progress bar at the top of the screen (best effort: it hooks into Streamlit's upload request).
 - Recent jobs can be deleted one by one (✕) or all at once; running jobs can't be stopped or deleted.
+- The Details popup alone is enough for current stats, caps, growth, aptitudes, conditions and owned skills: its Skills tab is
+  read like the Complete Career one (wrapped names and the unique skill's "Lvl n" included, which sets that skill's level).
+  Only the fan count needs the Complete Career screen; without it fans is a placeholder (and the report says so).
 

@@ -75,8 +75,8 @@ document.getElementById('b').onclick = async () => {{
 </script>""", height=90)
 
 
-APP_VERSION = "2026-12-17-career-e"
-COMPATIBLE_SCRIPTS = {"2026-12-17-career-e"}      # career_video_to_json.py versions this app works with
+APP_VERSION = "2026-12-18-career-f"
+COMPATIBLE_SCRIPTS = {"2026-12-18-career-f"}      # career_video_to_json.py versions this app works with
 JOB_TTL = 3 * 3600                          # finished jobs are kept this long (seconds)
 
 
@@ -243,11 +243,17 @@ def render_job(job):
         st.caption(f"{job['name']} · finished in {took}s")
         render_results(job["career"], job["rep"])
     if job["status"] != "running":
-        c1, c2 = st.columns(2)
-        if c1.button("Start a new video"):
+        try:
+            row = st.container(horizontal=True, wrap=False)
+            new_video = row.button("Start a new video")
+            delete_job = row.button("Delete this job")
+        except TypeError:
+            c1, c2 = st.columns(2)
+            new_video, delete_job = c1.button("Start a new video"), c2.button("Delete this job")
+        if new_video:
             st.query_params.clear()
             st.rerun()
-        if c2.button("Delete this job"):
+        if delete_job:
             get_jobs().pop(job["id"], None)
             st.query_params.clear()
             st.rerun()
@@ -322,8 +328,9 @@ def render_new_job_form():
                               value=True)
     st.caption("Record these in one video, in any order: the Complete Career screen (Attributes tab, then "
                "the Skills tab, scrolled slowly with a pause on each page), the Details popup (tap Details, then "
-               "leave it open for a second; scroll its Conditions tab if there are several conditions), and the "
-               "skill-learning list scrolled from top to bottom.")
+               "leave it open for a second, then open its Skills tab too (scroll it if it has many skills); "
+               "this popup alone gives stats, caps, conditions and owned skills when you skip the Complete Career "
+               "screen), and the skill-learning list scrolled from top to bottom.")
     st.caption("Scroll at whatever speed is comfortable, as long as the list never jumps.")
     st.caption("Wait for the upload bar at the top of the screen to finish before switching apps "
                "(the upload has to finish first).")
@@ -352,11 +359,19 @@ def render_recent_jobs():
                 st.query_params["job"] = j["id"]
                 st.rerun()
             continue
-        c_open, c_del = st.columns([5, 1])
-        if c_open.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"], use_container_width=True):
+        try:        # one row that stays one row on a phone (columns would stack the ✕ under the name)
+            row = st.container(horizontal=True, wrap=False, vertical_alignment="center")
+            opener = row.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"], width="stretch")
+            deleter = row.button("✕", key="del_" + j["id"], help="Delete this job", width="content")
+        except TypeError:                                    # older Streamlit without horizontal containers
+            c_open, c_del = st.columns([5, 1])
+            opener = c_open.button(f"{j['name']} — {label}, {age} min ago", key="open_" + j["id"],
+                                   use_container_width=True)
+            deleter = c_del.button("✕", key="del_" + j["id"], help="Delete this job", use_container_width=True)
+        if opener:
             st.query_params["job"] = j["id"]
             st.rerun()
-        if c_del.button("✕", key="del_" + j["id"], help="Delete this job", use_container_width=True):
+        if deleter:
             get_jobs().pop(j["id"], None)
             st.rerun()
     if any(j["status"] != "running" for j in all_jobs) and st.button("Clear all finished jobs"):

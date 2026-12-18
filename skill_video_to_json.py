@@ -11,7 +11,7 @@ Outputs in DIR:
                       known from video; negative placeholders are used)
   skill_report.json   per-skill confidence and anything that needs checking
 """
-SCRIPT_VERSION = "2026-12-17-career-e"   # shown in the app so mismatched files are easy to spot
+SCRIPT_VERSION = "2026-12-18-career-f"   # shown in the app so mismatched files are easy to spot
 
 import argparse, collections, difflib, json, math, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -247,6 +247,61 @@ def read_list_names(img):
         name, omark = parse_name(txt)
         if len(name) >= 3:
             out.append((name, mark or ("×" if omark == "×" else ""), LIST_Y0 + a))
+    return out
+
+
+PSK_Y0, PSK_Y1 = 1330, 2075                     # the grid of owned skills on the Details popup's Skills tab
+PSK_COLS = ((140, 486, 486, 582), (690, 1038, 1038, 1132))      # (text x0, x1, 'Lvl n' x0, x1) per column
+
+
+def read_popup_skill_chips(img):
+    """Details popup -> Skills tab: the owned skills, shown as a two-column grid of chips. Long names wrap
+    onto two lines and the unique skill shows 'Lvl n' at the right. Returns [(name, mark, level or None)]."""
+    out = []
+    for tx0, tx1, lx0, lx1 in PSK_COLS:
+        g = img[PSK_Y0:PSK_Y1, tx0:tx1].max(axis=2)
+        rows = np.where((g < 150).sum(axis=1) >= 5)[0]
+        lines = []
+        for r in rows:
+            if lines and r - lines[-1][1] <= 4:
+                lines[-1][1] = int(r)
+            else:
+                lines.append([int(r), int(r)])
+        lines = [(a, b) for a, b in lines if b - a >= 12]
+        chips = []                                       # wrapped lines of one chip are close together
+        for a, b in lines:
+            if chips and a - chips[-1][-1][1] < 45:
+                chips[-1].append((a, b))
+            else:
+                chips.append([(a, b)])
+        for chip in chips:
+            if chip[0][0] < 12 or chip[-1][1] > (PSK_Y1 - PSK_Y0) - 12:
+                continue                                 # cut off by the panel edge: another frame shows it whole
+            words, mark = [], ""
+            for a, b in chip:
+                crop = img[PSK_Y0 + a - 6:PSK_Y0 + b + 7, tx0:tx1]
+                gg = crop.max(axis=2)
+                mk, mx = find_mark_gray(gg, 18, 38)
+                m = (gg < max(60.0, float(np.percentile(gg, 80)) * 0.6)).astype(np.uint8)
+                if mx:
+                    m[:, max(0, mx - 6):] = 0
+                    mark = mk
+                txt = pytesseract.image_to_string(255 - cv2.resize(m * 255, None, fx=2, fy=2,
+                                                                  interpolation=cv2.INTER_CUBIC), config="--psm 7")
+                words.append(txt.strip())
+            name, omark = parse_name(" ".join(w for w in words if w))
+            if len(name) < 3:
+                continue
+            level = None
+            a0, b0 = chip[0]
+            lv = img[PSK_Y0 + a0 - 10:PSK_Y0 + b0 + 10, lx0:lx1].max(axis=2)
+            if (lv < 150).sum() >= 40:                   # something printed at the right of the chip: 'Lvl 5'
+                lt = pytesseract.image_to_string(
+                    255 - cv2.resize((lv < 150).astype(np.uint8) * 255, None, fx=3, fy=3,
+                                     interpolation=cv2.INTER_CUBIC), config="--psm 7")
+                ml = re.search(r"[Ll]\w{0,2}\s*([1-9])\s*$", lt.strip())
+                level = int(ml.group(1)) if ml else None
+            out.append((name, mark or ("×" if omark == "×" else ""), level))
     return out
 
 
